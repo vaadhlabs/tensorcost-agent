@@ -58,7 +58,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Tuple
 
 from .._models import Observation
 from .._transport import ObservationTransport
@@ -119,41 +119,85 @@ def _tokens_from_headers(response: Any) -> "tuple[int | None, int | None] | None
     return None if inp is None and out is None else (inp, out)
 
 
-def _extract_invoke_model_tokens(response: Any) -> "tuple[int | None, int | None]":
-    if not isinstance(response, dict):
-        return None, None
-    from_headers = _tokens_from_headers(response)
-    if from_headers is not None:
-        return from_headers
+#: Input and output tokens, and the (cache read, cache write) split.
+_Counted = Tuple[Optional[int], Optional[int], Tuple[Optional[int], Optional[int]]]
+_NO_CACHE: Tuple[Optional[int], Optional[int]] = (None, None)
+
+
+def _replayable(raw: bytes) -> Any:
+    """A body the customer can read again, as botocore's StreamingBody when
+    botocore is there (read, iter_lines, iter_chunks all keep working)."""
+    try:
+        from botocore.response import StreamingBody  # type: ignore[import-not-found]
+
+        return StreamingBody(io.BytesIO(raw), len(raw))
+    except Exception:  # noqa: BLE001
+        return io.BytesIO(raw)
+
+
+def _read_body(response: dict) -> Any:
+    """The InvokeModel response body as text, read once and put back so the
+    customer can still call response["body"].read(). None when unreadable."""
     body = response.get("body")
     if body is None or not callable(getattr(body, "read", None)):
-        return None, None
-
+        return None
     try:
         raw = body.read()
     except Exception:  # noqa: BLE001
-        return None, None
+        return None
+    response["body"] = _replayable(raw if isinstance(raw, bytes) else str(raw).encode("utf-8"))
+    return raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
 
-    # Replace with a replayable in-memory buffer so the customer can still
-    # call response["body"].read() exactly as with the original
-    # single-read StreamingBody.
-    response["body"] = io.BytesIO(raw)
 
-    try:
-        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-        parsed = json.loads(text)
-    except Exception:  # noqa: BLE001
-        _log.warning(
-            "tensorcost: could not parse Bedrock InvokeModel response body "
-            "for token counts"
-        )
-        return None, None
+def _claude_with_cache(parsed: Any) -> Optional[_Counted]:
+    """A Claude (Anthropic Messages) body's counts, only when its usage
+    reports cache reads or writes. input_tokens leaves those out, as on
+    Anthropic's API, so they are added back."""
+    usage = parsed.get("usage") if isinstance(parsed, dict) else None
+    if not isinstance(usage, dict) or not ("input_tokens" in usage or "output_tokens" in usage):
+        return None
+    cache = anthropic_cache_usage(usage)
+    if cache == (None, None):
+        return None
+    return with_cache_in_input(usage.get("input_tokens"), cache), usage.get("output_tokens"), cache
+
+
+def _extract_invoke_model_tokens(response: Any) -> _Counted:
+    """Token counts for an InvokeModel call, with the cache split when known.
+
+    Bedrock sets the token-count headers on every InvokeModel response, any
+    model, and AWS doesn't say whether they include cache tokens. So a Claude
+    body whose usage reports cache reads or writes wins; otherwise the
+    headers; the body's own counts only when the headers are missing.
+    """
+    if not isinstance(response, dict):
+        return None, None, _NO_CACHE
+    from_headers = _tokens_from_headers(response)
+    text = _read_body(response)
+    parsed: Any = None
+    if text is not None:
+        try:
+            parsed = json.loads(text)
+        except Exception:  # noqa: BLE001
+            parsed = None
+            if from_headers is None:
+                _log.warning(
+                    "tensorcost: could not parse Bedrock InvokeModel response body "
+                    "for token counts"
+                )
+    claude = _claude_with_cache(parsed)
+    if claude is not None:
+        return claude
+    if from_headers is not None:
+        return from_headers[0], from_headers[1], _NO_CACHE
+    if parsed is None:
+        return None, None, _NO_CACHE
 
     # Meta Llama: top-level prompt_token_count / generation_token_count.
     if isinstance(parsed, dict) and (
         "prompt_token_count" in parsed or "generation_token_count" in parsed
     ):
-        return parsed.get("prompt_token_count"), parsed.get("generation_token_count")
+        return parsed.get("prompt_token_count"), parsed.get("generation_token_count"), _NO_CACHE
 
     usage = parsed.get("usage") if isinstance(parsed, dict) else None
     if not isinstance(usage, dict):
@@ -162,17 +206,15 @@ def _extract_invoke_model_tokens(response: Any) -> "tuple[int | None, int | None
             "token counts will be missing. If this is a new model family, "
             "please open an issue at https://github.com/vaadhlabs/tensorcost."
         )
-        return None, None
+        return None, None, _NO_CACHE
 
-    # Anthropic-on-Bedrock: usage.input_tokens / output_tokens. input_tokens
-    # leaves cache reads and writes out, as on Anthropic's API.
+    # Anthropic-on-Bedrock without cache: usage.input_tokens / output_tokens.
     if "input_tokens" in usage or "output_tokens" in usage:
-        cache = anthropic_cache_usage(usage)
-        return with_cache_in_input(usage.get("input_tokens"), cache), usage.get("output_tokens"), cache
+        return usage.get("input_tokens"), usage.get("output_tokens"), _NO_CACHE
 
     # Amazon Nova / Titan: usage.inputTokens / outputTokens
     if "inputTokens" in usage or "outputTokens" in usage:
-        return usage.get("inputTokens"), usage.get("outputTokens")
+        return usage.get("inputTokens"), usage.get("outputTokens"), _NO_CACHE
 
     _log.warning(
         "tensorcost: Bedrock InvokeModel usage shape not recognised — "
@@ -180,16 +222,17 @@ def _extract_invoke_model_tokens(response: Any) -> "tuple[int | None, int | None
         "(usage.input_tokens/output_tokens), Nova/Titan "
         "(usage.inputTokens/outputTokens)."
     )
-    return None, None
+    return None, None, _NO_CACHE
 
 
-def _extract_converse_tokens(response: Any) -> "tuple[int | None, int | None]":
+def _extract_converse_tokens(response: Any) -> _Counted:
+    """Converse's counts; its cache split is applied in the wrapper."""
     if not isinstance(response, dict):
-        return None, None
+        return None, None, _NO_CACHE
     usage = response.get("usage")
     if not isinstance(usage, dict):
-        return None, None
-    return usage.get("inputTokens"), usage.get("outputTokens")
+        return None, None, _NO_CACHE
+    return usage.get("inputTokens"), usage.get("outputTokens"), _NO_CACHE
 
 
 _METHODS = (
@@ -269,7 +312,7 @@ def _wrap_method(
     tenant_id: Optional[str],
     environment: Optional[str],
     connection_id: Optional[str],
-    token_extractor: Optional[Callable[[Any], "tuple[int | None, int | None]"]],
+    token_extractor: Optional[Callable[[Any], _Counted]],
     is_streaming: bool,
     customer: Optional[str] = None,
     feature: Optional[str] = None,
@@ -327,12 +370,9 @@ def _wrap_method(
             )
             return response
 
-        counted = token_extractor(response) if token_extractor else (None, None)
-        input_tokens, output_tokens = counted[0], counted[1]
-        cache: "tuple[int | None, int | None]" = (None, None)
-        if len(counted) == 3:
-            # InvokeModel body with an Anthropic usage block (headers carry no cache split).
-            input_tokens, output_tokens, cache = counted
+        input_tokens, output_tokens, cache = (
+            token_extractor(response) if token_extractor else (None, None, _NO_CACHE)
+        )
         if operation == "bedrock.converse" and isinstance(response, dict):
             # Converse's inputTokens leaves cache reads and writes out.
             cache = bedrock_cache_usage(response.get("usage"))

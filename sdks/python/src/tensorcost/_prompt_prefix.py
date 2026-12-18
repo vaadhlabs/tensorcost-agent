@@ -21,9 +21,12 @@ SDK-only additions that change nothing the vectors pin:
 * Binary values (an image's bytes in a Bedrock Converse block) are written as
   the base64 string the provider receives on the wire.
 * A pydantic model is read through ``model_dump(mode="json", by_alias=True,
-  exclude_none=True)``, which is what its SDK sends; the provider SDKs'
-  not-given sentinels are left out like a missing key. Any other object makes
-  the body unreadable, and it gets no hashes.
+  exclude_none=True)``. That is close to, not exactly, what its SDK sends:
+  the provider SDKs dump with ``exclude_unset``, so a field set to None
+  explicitly reaches the wire as null, while ``exclude_none`` leaves it out
+  of the hash. A request built the same way always hashes the same. The
+  provider SDKs' not-given sentinels are left out like a missing key. Any
+  other object makes the body unreadable, and it gets no hashes.
 """
 
 from __future__ import annotations

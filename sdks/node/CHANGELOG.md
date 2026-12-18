@@ -9,6 +9,13 @@ it wrote to it, and the SDK sent only `input_tokens`. A team that caches a
 OpenAI's `prompt_tokens` already includes cached tokens, but the SDK never
 said which part was cached, so that part was priced at the full input rate.
 
+After you upgrade, cached Anthropic and Bedrock calls show more spend and use
+more of their budgets than before, because they were undercounted, and cached
+OpenAI and Vertex calls show less, because their cached input was priced at
+the full rate. Reports on an account with a connected provider bill don't
+move, since the bill is the number counted there, but budget checks and
+alerts do.
+
 - **`input_tokens` is everything the model read.** For Anthropic and for
   Bedrock Converse it is now the uncached tokens plus the cache reads plus the
   cache writes. For OpenAI and Vertex it is unchanged, because those counts
@@ -26,12 +33,13 @@ said which part was cached, so that part was priced at the full input rate.
   and the totals on `message_delta`; the SDK keeps the latest of each. OpenAI
   reports cached tokens on the last chunk, and only when
   `stream_options.include_usage` is on.
-- **Bedrock `InvokeModel` with a Claude body gets the same treatment.** When the
-  response body reports cache reads or writes, `input_tokens` includes them and
-  the two fields are sent. When AWS's token-count headers are present, the SDK
-  uses their totals as before: AWS doesn't say whether those include cache
-  tokens, so cache reads and writes aren't split out on those calls. Their
-  input and output counts are unchanged. Bedrock streams still carry no counts.
+- **Bedrock `InvokeModel` with a Claude body gets the same treatment.** Bedrock
+  puts token-count headers on every `InvokeModel` response, and AWS doesn't
+  say whether they include cache tokens. So when a Claude response body
+  reports cache reads or writes, the SDK counts from the body instead:
+  `input_tokens` includes them and the two fields are sent. Every other
+  `InvokeModel` call, a Claude call that cached nothing included, keeps the
+  header counts as before. Bedrock streams still carry no counts.
 
 **Each call now carries a fingerprint of how its prompt opens, so TensorCost
 can estimate what prompt caching would save.** A team that sends the same

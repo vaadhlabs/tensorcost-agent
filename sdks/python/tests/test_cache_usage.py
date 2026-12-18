@@ -189,12 +189,59 @@ def test_bedrock_invoke_model_claude_body_without_cache(bedrock_client, recordin
     assert "cached_input_tokens" not in obs
 
 
-def test_bedrock_invoke_model_headers_path_unchanged(bedrock_client, recording_transport):
-    # AWS documents no cache split for the token-count headers, so they win and add nothing.
-    obs = _invoke(bedrock_client, recording_transport, {**START_USAGE, "output_tokens": 20}, headers={
-        "x-amzn-bedrock-input-token-count": "10050", "x-amzn-bedrock-output-token-count": "20"})
-    assert obs["input_tokens"] == 10050
+# Bedrock sets the token-count headers on every InvokeModel response, and AWS
+# documents no cache split for them, so a Claude body that reports cache
+# reads or writes wins over them. Anything else keeps the headers.
+HEADERS = {"x-amzn-bedrock-input-token-count": "50", "x-amzn-bedrock-output-token-count": "20"}
+
+
+def _invoke_raw(bedrock_client, transport, raw: bytes, headers=None):
+    import io
+    resp = {"body": io.BytesIO(raw)}
+    if headers:
+        resp["ResponseMetadata"] = {"HTTPHeaders": headers}
+    bedrock_client.invoke_model.return_value = resp
+    _bedrock.install(bedrock_client, transport, tenant_id=None, environment=None, connection_id=None)
+    out = bedrock_client.invoke_model(modelId="us.anthropic.claude-sonnet-4-6")
+    return transport.observations[-1], out
+
+
+def test_bedrock_invoke_model_headers_and_claude_cache_body_wins(bedrock_client, recording_transport):
+    obs = _invoke(bedrock_client, recording_transport, {**START_USAGE, "output_tokens": 20}, headers=HEADERS)
+    assert (obs["input_tokens"], obs["cached_input_tokens"], obs["cache_write_tokens"]) == (10050, 9000, 1000)
+    assert obs["output_tokens"] == 20
+
+
+def test_bedrock_invoke_model_headers_and_cache_write_only_body_wins(bedrock_client, recording_transport):
+    obs = _invoke(bedrock_client, recording_transport,
+                  {"input_tokens": 50, "cache_creation_input_tokens": 4000, "output_tokens": 20}, headers=HEADERS)
+    assert (obs["input_tokens"], obs["cache_write_tokens"]) == (4050, 4000)
+    assert "cached_input_tokens" not in obs
+
+
+def test_bedrock_invoke_model_headers_and_claude_body_without_cache(bedrock_client, recording_transport):
+    obs = _invoke(bedrock_client, recording_transport, {"input_tokens": 999, "output_tokens": 999}, headers=HEADERS)
+    assert (obs["input_tokens"], obs["output_tokens"]) == (50, 20)
     assert "cached_input_tokens" not in obs and "cache_write_tokens" not in obs
+
+
+@pytest.mark.parametrize("raw", [
+    json.dumps({"usage": {"inputTokens": 999, "outputTokens": 999, "cacheReadInputTokens": 7}}).encode(),
+    json.dumps({"prompt_token_count": 999, "generation_token_count": 999}).encode(),
+    b"not json",
+])
+def test_bedrock_invoke_model_headers_and_non_claude_body(bedrock_client, recording_transport, raw):
+    obs, out = _invoke_raw(bedrock_client, recording_transport, raw, headers=HEADERS)
+    assert (obs["input_tokens"], obs["output_tokens"]) == (50, 20)
+    assert "cached_input_tokens" not in obs
+    assert out["body"].read() == raw
+
+
+def test_bedrock_invoke_model_caller_still_reads_the_body(bedrock_client, recording_transport):
+    raw = json.dumps({"type": "message", "usage": {**START_USAGE, "output_tokens": 20}}).encode()
+    obs, out = _invoke_raw(bedrock_client, recording_transport, raw, headers=HEADERS)
+    assert obs["cached_input_tokens"] == 9000
+    assert out["body"].read() == raw
 
 
 def test_route_stream_result_unobservable_stream_never_raises_into_the_call():

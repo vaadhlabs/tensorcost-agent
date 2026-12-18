@@ -27,8 +27,10 @@
  * pricing and a token estimator are wired in.
  *
  * Token-count extraction:
- *   InvokeModel: the x-amzn-bedrock-input/output-token-count response
- *   headers first (set for every model family). Without them, body shapes:
+ *   InvokeModel: a Claude body whose usage reports cache reads or writes
+ *   first, so the cache is split out. Then the
+ *   x-amzn-bedrock-input/output-token-count response headers (set for
+ *   every model family). Without them, body shapes:
  *     1. Anthropic-on-Bedrock: usage.input_tokens / output_tokens
  *     2. Amazon Nova / Titan: usage.inputTokens / outputTokens
  *     3. Meta Llama: prompt_token_count / generation_token_count
@@ -252,6 +254,39 @@ function extractInvokeModelTokens(
 }
 
 /**
+ * A Claude (Anthropic Messages) InvokeModel body's counts, only when its
+ * usage reports cache reads or writes; null otherwise. Bedrock sets the
+ * token-count headers on every InvokeModel response and AWS doesn't say
+ * whether they include cache tokens, so a body that splits the cache out
+ * wins over them. Reading the body leaves it as it was for the caller.
+ */
+function claudeBodyWithCache(
+  output: Record<string, unknown>,
+): { input: number | null; output: number | null; cachedInput: number | null; cacheWrite: number | null } | null {
+  const rawBody = output.body;
+  if (!rawBody) return null;
+  let usage: Record<string, unknown>;
+  try {
+    const text =
+      typeof rawBody === "string" ? rawBody : Buffer.from(rawBody as Uint8Array).toString("utf-8");
+    const u = (JSON.parse(text) as { usage?: unknown } | null)?.usage;
+    if (!u || typeof u !== "object") return null;
+    usage = u as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof usage.input_tokens !== "number" && typeof usage.output_tokens !== "number") return null;
+  const { cachedInput, cacheWrite } = anthropicCache(usage);
+  if (cachedInput === null && cacheWrite === null) return null;
+  return {
+    input: inputWithCache(typeof usage.input_tokens === "number" ? usage.input_tokens : null, cachedInput, cacheWrite),
+    output: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+    cachedInput,
+    cacheWrite,
+  };
+}
+
+/**
  * Extract token counts from a Converse API response.
  *
  * The Converse API has a standardised usage block regardless of model
@@ -421,9 +456,13 @@ export function install(
         ({ input, output } = converse);
         cache = converse;
       } else {
-        // The token-count headers win when present; AWS doesn't document whether
-        // they include cache tokens, so only the body path splits them out.
-        const counted = tokensFromHeaders(result.response) ?? extractInvokeModelTokens(result.output);
+        // A Claude body that reports cache reads or writes wins; otherwise the
+        // token-count headers, which Bedrock sets on every response; the body
+        // only when they are missing.
+        const counted =
+          claudeBodyWithCache(result.output) ??
+          tokensFromHeaders(result.response) ??
+          extractInvokeModelTokens(result.output);
         ({ input, output } = counted);
         cache = counted as { cachedInput?: number | null; cacheWrite?: number | null };
       }

@@ -297,9 +297,11 @@ describe("vertex cached content", () => {
 });
 
 describe("bedrock InvokeModel with a Claude body", () => {
-  // AWS documents no cache split for the token-count headers
-  // (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html, read 17 Dec 2026),
-  // so only the body path adds cache tokens back.
+  // Bedrock sets the token-count headers on every InvokeModel response, and
+  // AWS documents no cache split for them
+  // (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html, read 17 Dec 2026).
+  // So a Claude body that reports cache reads or writes wins over them.
+  const HEADERS = { "x-amzn-bedrock-input-token-count": "50", "x-amzn-bedrock-output-token-count": "20" };
   async function invoke(output: Record<string, unknown>, headers?: Record<string, string>) {
     const { transport, observations } = fakeTransport();
     const middlewares: Array<(next: any, ctx: any) => (args: any) => Promise<any>> = [];
@@ -328,13 +330,42 @@ describe("bedrock InvokeModel with a Claude body", () => {
     expect(obs).not.toHaveProperty("cached_input_tokens");
   });
 
-  it("the token-count headers path is left as it was: headers win, no cache split", async () => {
-    const obs = await invoke(body({ ...START, output_tokens: 20 }), {
-      "x-amzn-bedrock-input-token-count": "10050",
-      "x-amzn-bedrock-output-token-count": "20",
-    });
-    expect(obs.input_tokens).toBe(10050);
+  it("headers and a Claude body with cache: the body wins", async () => {
+    const obs = await invoke(body({ ...START, output_tokens: 20 }), HEADERS);
+    expect(obs).toMatchObject({ input_tokens: 10050, cached_input_tokens: 9000, cache_write_tokens: 1000, output_tokens: 20 });
+  });
+
+  it("headers and a Claude body that only wrote to the cache: the body wins", async () => {
+    const obs = await invoke(
+      body({ input_tokens: 50, cache_creation_input_tokens: 4000, output_tokens: 20 }),
+      HEADERS,
+    );
+    expect(obs).toMatchObject({ input_tokens: 4050, cache_write_tokens: 4000, output_tokens: 20 });
+    expect(obs).not.toHaveProperty("cached_input_tokens");
+  });
+
+  it("headers and a Claude body without cache: the headers, as before", async () => {
+    const obs = await invoke(body({ input_tokens: 999, output_tokens: 999 }), HEADERS);
+    expect(obs).toMatchObject({ input_tokens: 50, output_tokens: 20 });
     expect(obs).not.toHaveProperty("cached_input_tokens");
     expect(obs).not.toHaveProperty("cache_write_tokens");
+  });
+
+  it("headers and a non-Claude body: the headers, as before", async () => {
+    for (const other of [
+      { body: Buffer.from(JSON.stringify({ usage: { inputTokens: 999, outputTokens: 999, cacheReadInputTokens: 7 } })) },
+      { body: Buffer.from(JSON.stringify({ prompt_token_count: 999, generation_token_count: 999 })) },
+      { body: Buffer.from("not json") },
+    ]) {
+      const obs = await invoke(other, HEADERS);
+      expect(obs).toMatchObject({ input_tokens: 50, output_tokens: 20 });
+      expect(obs).not.toHaveProperty("cached_input_tokens");
+    }
+  });
+
+  it("the caller still reads the body after the SDK has", async () => {
+    const out = body({ ...START, output_tokens: 20 });
+    await invoke(out, HEADERS);
+    expect(JSON.parse(Buffer.from(out.body).toString("utf8")).usage.cache_read_input_tokens).toBe(9000);
   });
 });
