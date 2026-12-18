@@ -3,7 +3,7 @@
 All notable changes to the `tensorcost` Python SDK are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## 1.9.1 — unreleased
+## 1.10.0 — unreleased
 
 **Calls that read from the prompt cache are now counted in full.** Anthropic's
 `input_tokens` leaves out the tokens a call read from the cache and the tokens
@@ -73,7 +73,7 @@ messages). Calls whose hashes match share that opening.
 - **An older TensorCost proxy drops the field and keeps the call**, so this
   release can go out before the server that reads the hashes.
 
-## 1.9.0 — unreleased
+## 1.9.0 — 2026-11-26
 
 **A 429 from TensorCost is pacing, not an outage, and a call it lets
 through unchecked is never silent.** A self-hosted load test found the
