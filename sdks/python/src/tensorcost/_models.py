@@ -60,3 +60,9 @@ class Observation(TypedDict, total=False):
     # x-amzn-requestid, Vertex's response_id); at most 200 characters.
     # Absent when the provider gave none.
     provider_response_id: str
+    # sha256 hashes of the first 4 KB, 16 KB and 64 KB of the request's
+    # prompt (tools, system, messages), shortest first, for estimating
+    # prompt-cache savings. Never the prompt itself. [] when the prompt is
+    # too short to cache; absent when the SDK had no request body it could
+    # read, the call failed, or wrap(prompt_hashes=False).
+    prompt_prefix_hashes: list[str]

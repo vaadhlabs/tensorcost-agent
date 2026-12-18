@@ -281,8 +281,23 @@ Metadata only, never prompt or completion text:
 - provider, model, operation, token counts, timings and status;
 - the environment, application, tags, team, agent, run, customer and feature you set;
 - the provider account the call was billed under, read from the provider's response: the Anthropic or OpenAI organization id, the Azure OpenAI resource, the Vertex project, or the AWS account when your credentials name it. Never your provider key.
+- three short hashes of how the prompt opens (see below).
 
 TensorCost uses the account to match each call with the provider's own bill, so discounts and credits reach your cost figures.
+
+### Prompt hashes
+
+A support bot that sends the same 6,000-token policy ahead of every question pays the full input price for that policy on every call, unless the prompt is cached. To spot calls like these, the SDK sends a fingerprint of how each request opens: SHA-256 hashes of its first 4 KB, 16 KB and 64 KB, read in the order providers cache a prompt (tools, system prompt, messages). Calls whose hashes match share that opening, and TensorCost uses the matches to estimate what prompt caching would save you.
+
+The text itself never leaves your process. A hash can't be turned back into the text, though anyone who already holds that exact text could compute the same hash. A prompt shorter than 4 KB sends an empty list, because it is too short to cache. Hashing runs after the response arrives and reads at most the first 64 KB, and a request the SDK can't read sends no hashes instead of failing the call.
+
+To turn it off:
+
+```python
+client = wrap(Anthropic(), prompt_hashes=False)
+```
+
+With it off, the SDK skips the hashing, not just the field.
 
 ## Learn more
 

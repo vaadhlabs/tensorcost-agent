@@ -84,6 +84,7 @@ def wrap(
     flush_on_exit: Optional[bool] = None,
     spool_dir: Optional[str] = None,
     spool_max_bytes: Optional[int] = None,
+    prompt_hashes: bool = True,
 ) -> T:
     """Wrap an OpenAI, Anthropic, Bedrock-runtime, or Vertex AI client.
 
@@ -101,6 +102,10 @@ def wrap(
       ``TENSORCOST_SPOOL_DIR``; 64 MiB cap). Observations that would be
       dropped, or are still undelivered at exit, are written there as JSONL
       and replayed on the next start.
+
+    ``prompt_hashes``: send hashes of each request's opening so TensorCost
+    can estimate what prompt caching would save (default True). Only the
+    hashes leave the process; False skips the hashing altogether.
     """
     config = resolve_config(
         api_key=api_key,
@@ -195,6 +200,7 @@ def wrap(
         agent_id=config.agent_id,
         workflow_id=config.workflow_id,
         team_id=config.team_id,
+        prompt_hashes=prompt_hashes,
     )
 
     if provider == "openai":
@@ -217,6 +223,7 @@ def wrap(
             workflow_id=config.workflow_id,
             application=config.application,
             tags=list(config.tags),
+            prompt_hashes=prompt_hashes,
         )
     elif provider == "vertex":
         _vertex.install(
@@ -232,6 +239,7 @@ def wrap(
             workflow_id=config.workflow_id,
             application=config.application,
             tags=list(config.tags),
+            prompt_hashes=prompt_hashes,
         )
 
     setattr(client, "_tensorcost_transport", transport)

@@ -5,7 +5,8 @@
  *   * `client.chat.completions.create`
  *   * `client.completions.create` (legacy text completions; v0 still ships)
  *
- * We capture only metadata (model, token usage) — never prompt content.
+ * We capture only metadata (model, token usage, hashes of the prompt's
+ * opening for cache savings) — never prompt content.
  * Customer prompts stay on their machine.
  *
  * Applied-mode hardening (v0.4.0): chat.completions.create routes through
@@ -17,6 +18,7 @@
 
 import type { Observation, Operation } from "../types.js";
 import { cacheFields, openAiCachedInput } from "../cache-usage.js";
+import { prefixHashesField, promptPrefixHashes } from "../prompt-prefix.js";
 import type { ObservationTransport } from "../transport.js";
 import {
   proxyRequest,
@@ -94,6 +96,8 @@ export interface AppliedModeHardeningOpts {
   customer?: string | null;
   feature?: string | null;
   teamId?: string | null;
+  /** False: skip prompt prefix hashing (wrap's `promptHashes`). */
+  promptHashes?: boolean;
 }
 
 function nowIso(): string {
@@ -214,6 +218,17 @@ function wrapMethod(
     let complianceStamp: { compliance_frameworks?: string[]; dlp_action?: string } =
       {};
 
+    // The request's opening, hashed once after the response from the params
+    // this call was given, for estimating prompt-cache savings. Chat only:
+    // legacy completions have no prompt cache. Off, the hasher is never called.
+    let prefixHashes: string[] | null | undefined;
+    const prefixHashesOf = (status: "success" | "error"): { prompt_prefix_hashes?: string[] } => {
+      if (status !== "success" || opts.operation !== "chat.completions") return {};
+      if (opts.hardening.promptHashes === false) return {};
+      if (prefixHashes === undefined) prefixHashes = promptPrefixHashes(firstArg);
+      return prefixHashesField(prefixHashes);
+    };
+
     const observation = (o: {
       status: "success" | "error";
       usage?: Usage;
@@ -249,6 +264,7 @@ function wrapMethod(
       // The model the provider ran: for Azure the request's model is the
       // deployment, and the server prices from this one.
       ...responseModelField(o.usage?.responseModel),
+      ...prefixHashesOf(o.status),
       ...(o.decisionMeta !== undefined
         ? { metadata: { ...(meta ?? {}), ...o.decisionMeta } }
         : meta !== undefined

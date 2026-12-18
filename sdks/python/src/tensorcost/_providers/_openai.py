@@ -83,6 +83,7 @@ from .._observation_scope import observation_scope
 from .._provider_errors import provider_native_error
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _prompt_prefix as _pp
 _log = logging.getLogger("tensorcost")
 
 
@@ -145,6 +146,7 @@ def _post_obs(
     provider_response_id: Optional[str] = None,
     response_model: Optional[str] = None,
     cache: tuple[int | None, int | None] = (None, None),
+    prompt_prefix_hashes: Optional[list] = None,
 ) -> None:
     obs: dict = {
         "sdk_version": _SDK_VERSION,
@@ -182,6 +184,8 @@ def _post_obs(
         # The model the provider ran the call on: for Azure the request's
         # model is the deployment, and the server prices from this one.
         **response_model_field(response_model),
+        # Hashes of the request's opening, for estimating prompt-cache savings.
+        **_pp.prefix_hashes_field(prompt_prefix_hashes),
     }
     try:
         transport.post(obs)
@@ -216,6 +220,7 @@ def _wrap_method(
     agent_id: Optional[str] = None,
     workflow_id: Optional[str] = None,
     team_id: Optional[str] = None,
+    prompt_hashes: bool = True,
 ) -> Any:
     # azure_openai for an AzureOpenAI client: on observations and the govern
     # check. The proxy request keeps "openai", which picks the proxy's route.
@@ -323,6 +328,20 @@ def _wrap_method(
                 provider=provider_name, model=str(model), operation=operation,
             )
 
+        hashed: list = []
+
+        def request_hashes() -> Optional[list]:
+            # The request's opening, hashed once after the response from the
+            # params this call was given, for estimating prompt-cache savings.
+            # Off, the hasher is never called.
+            # Chat only: legacy completions have no prompt cache.
+            if not prompt_hashes or operation != "chat.completions":
+                return None
+            if not hashed:
+                body = kwargs if not args else (args[0] if len(args) == 1 else None)
+                hashed.append(_pp.prompt_prefix_hashes(body))
+            return hashed[0]
+
         def post(
             input_tokens: Optional[int],
             output_tokens: Optional[int],
@@ -346,6 +365,7 @@ def _wrap_method(
                 provider_response_id=response_id,
                 response_model=served_model,
                 cache=cache,
+                prompt_prefix_hashes=request_hashes() if error is None else None,
             )
 
         def fallback(reason: str) -> None:
@@ -553,6 +573,7 @@ def install(
     agent_id: Optional[str] = None,
     workflow_id: Optional[str] = None,
     team_id: Optional[str] = None,
+    prompt_hashes: bool = True,
 ) -> None:
     """Monkey-patch the OpenAI client's ``create`` methods in place."""
     code_layer = code_layer_for_install(max_layer, applied_mode)
@@ -587,6 +608,7 @@ def install(
                 agent_id=agent_id,
                 workflow_id=workflow_id,
                 team_id=team_id,
+                prompt_hashes=prompt_hashes,
             )
 
     legacy = getattr(client, "completions", None)

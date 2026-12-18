@@ -36,6 +36,33 @@ said which part was cached, so that part was priced at the full input rate.
   tokens, so cache reads and writes aren't split out on those calls. Their
   input and output counts are unchanged. Bedrock streams still carry no counts.
 
+**Each call now carries a fingerprint of how its prompt opens, so TensorCost
+can estimate what prompt caching would save.** A team that sends the same
+6,000-token system prompt ahead of every question pays the full input price
+for it on every call unless it is cached. The SDK now sends
+`prompt_prefix_hashes`: SHA-256 hashes of the first 4 KB, 16 KB and 64 KB of
+the request, read in the order providers cache it (tools, system prompt,
+messages). Calls whose hashes match share that opening.
+
+- **Only hashes leave your process.** Never the prompt text, and never more
+  than three 64-character hashes per call.
+- **A prompt under 4 KB sends an empty list**, because it is too short to
+  cache. A failed call, or a request the SDK can't read, sends no hashes and
+  goes ahead as normal.
+- **Each provider hashes the request you passed.** Anthropic
+  `messages.create`, OpenAI `chat.completions.create`, Bedrock `converse` and
+  `invoke_model` (its JSON body, up to 1 MB) and Vertex `generate_content`
+  (the config's `tools` and `system_instruction`, then `contents`). Streams
+  are hashed too. Params built from the provider SDK's pydantic types hash
+  the same as the equivalent dicts. Legacy OpenAI completions send none,
+  since that endpoint has no prompt cache.
+- **It adds little to a call.** Hashing runs after the response arrives and
+  reads at most the first 64 KB of the request, however long the prompt.
+- **Turn it off with `wrap(client, prompt_hashes=False)`.** The SDK then
+  skips the hashing as well as the field.
+- **An older TensorCost proxy drops the field and keeps the call**, so this
+  release can go out before the server that reads the hashes.
+
 ## 1.9.0 — unreleased
 
 **A 429 from TensorCost is pacing, not an outage, and a call it lets

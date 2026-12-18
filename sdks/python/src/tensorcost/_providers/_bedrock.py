@@ -67,6 +67,7 @@ from .._observation_scope import observation_scope
 from .._usage import anthropic_cache_usage, bedrock_cache_usage, cache_fields, response_id, response_id_field, with_cache_in_input
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _prompt_prefix as _pp
 _log = logging.getLogger("tensorcost")
 
 _APPLIED_MODE_ERROR = (
@@ -221,6 +222,7 @@ def _post_obs(
     billing_account: Optional[str] = None,
     provider_response_id: Optional[str] = None,
     cache: "tuple[int | None, int | None]" = (None, None),
+    prompt_prefix_hashes: Optional[list] = None,
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -250,6 +252,8 @@ def _post_obs(
         **observation_scope(application, tags),
         **_ba.field(billing_account),
         **response_id_field(provider_response_id),
+        # Hashes of the request's opening, for estimating prompt-cache savings.
+        **_pp.prefix_hashes_field(prompt_prefix_hashes),
     }
     try:
         transport.post(obs)
@@ -274,6 +278,7 @@ def _wrap_method(
     application: Optional[str] = None,
     tags: Optional[list] = None,
     client_ref: Any = None,
+    prompt_hashes: bool = True,
 ) -> Any:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         request_at = _now_iso()
@@ -294,6 +299,16 @@ def _wrap_method(
             )
             raise
 
+        def request_hashes() -> Optional[list]:
+            # The request's opening, hashed after the response, for estimating
+            # prompt-cache savings: Converse's arguments as sent, InvokeModel's
+            # body parsed from its JSON. Off, the hasher is never called.
+            if not prompt_hashes:
+                return None
+            if operation in ("bedrock.converse", "bedrock.converse_stream"):
+                return _pp.prompt_prefix_hashes(kwargs)
+            return _pp.prompt_prefix_hashes(_pp.invoke_model_body(kwargs.get("body")))
+
         if is_streaming:
             # We never touch the returned stream — token accounting across
             # chunks is a follow-up workstream. The placeholder note lets
@@ -308,6 +323,7 @@ def _wrap_method(
                 application=application, tags=tags,
                 billing_account=_ba.bedrock_account_of_client(client_ref),
                 provider_response_id=_request_id(response),
+                prompt_prefix_hashes=request_hashes(),
             )
             return response
 
@@ -331,6 +347,7 @@ def _wrap_method(
             billing_account=_ba.bedrock_account_of_client(client_ref),
             provider_response_id=_request_id(response),
             cache=cache,
+            prompt_prefix_hashes=request_hashes(),
         )
         return response
 
@@ -351,6 +368,7 @@ def install(
     workflow_id: Optional[str] = None,
     application: Optional[str] = None,
     tags: Optional[list] = None,
+    prompt_hashes: bool = True,
 ) -> None:
     """Monkey-patch a boto3 ``bedrock-runtime`` client's call methods.
 
@@ -392,5 +410,6 @@ def install(
                 application=application,
                 tags=tags,
                 client_ref=client,
+                prompt_hashes=prompt_hashes,
             ),
         )

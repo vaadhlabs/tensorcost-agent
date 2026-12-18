@@ -8,6 +8,7 @@
  */
 
 import { cacheFields, vertexCachedInput } from "../cache-usage.js";
+import { prefixHashesField, promptPrefixHashes, vertexRequestBody } from "../prompt-prefix.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
 
@@ -93,6 +94,8 @@ function wrapMethod(
     tags?: string[];
     /** The GoogleGenAI client, for the project its calls are billed to. */
     clientRef?: unknown;
+    /** False: skip prompt prefix hashing (wrap's `promptHashes`). */
+    promptHashes?: boolean;
   },
 ): (...args: unknown[]) => unknown {
   const wrapped = async (...args: unknown[]) => {
@@ -128,6 +131,12 @@ function wrapMethod(
       ...metaSpread,
     };
 
+    // The request's opening (config tools, systemInstruction, contents),
+    // hashed after the response, for estimating prompt-cache savings. Off,
+    // the hasher is never called.
+    const prefixHashes = (): { prompt_prefix_hashes?: string[] } =>
+      opts.promptHashes === false ? {} : prefixHashesField(promptPrefixHashes(vertexRequestBody(args[0])));
+
     try {
       const response = await withAwaitExcluded(overhead, async () => bound(...args));
 
@@ -139,6 +148,7 @@ function wrapMethod(
           output_tokens: null,
           cost_usd_cents: null,
           status: "success",
+          ...prefixHashes(),
           error_message:
             "streaming: per-chunk token accounting not yet implemented",
         });
@@ -161,6 +171,7 @@ function wrapMethod(
           (response as { responseId?: unknown; response_id?: unknown } | null)?.responseId ??
             (response as { response_id?: unknown } | null)?.response_id,
         ),
+        ...prefixHashes(),
       });
       return response;
     } catch (err) {
@@ -196,7 +207,7 @@ export function install(
   workflowId: string | null = null,
   customer: string | null = null,
   feature: string | null = null,
-  scope: { application?: string | null; tags?: string[] } = {},
+  scope: { application?: string | null; tags?: string[]; promptHashes?: boolean } = {},
 ): void {
   void tenantId;
   if (!client || typeof client !== "object") return;
@@ -226,6 +237,7 @@ export function install(
       application: scope.application ?? null,
       tags: scope.tags ?? [],
       clientRef: client,
+      promptHashes: scope.promptHashes,
     });
   }
 }

@@ -38,6 +38,7 @@ from .._observation_scope import observation_scope
 from .._usage import cache_fields, response_id, response_id_field, vertex_cache_usage
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _prompt_prefix as _pp
 
 _APPLIED_MODE_ERROR = (
     "TensorCost applied mode is not supported for Google Vertex AI clients. "
@@ -96,6 +97,7 @@ def _post_obs(
     billing_account: Optional[str] = None,
     provider_response_id: Optional[str] = None,
     cache: "tuple[int | None, int | None]" = (None, None),
+    prompt_prefix_hashes: Optional[list] = None,
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -123,6 +125,8 @@ def _post_obs(
         **observation_scope(application, tags),
         **_ba.field(billing_account),
         **response_id_field(provider_response_id),
+        # Hashes of the request's opening, for estimating prompt-cache savings.
+        **_pp.prefix_hashes_field(prompt_prefix_hashes),
     }
     try:
         transport.post(obs)
@@ -147,6 +151,7 @@ def _wrap_method(
     application: Optional[str] = None,
     tags: Optional[list] = None,
     client_ref: Any = None,
+    prompt_hashes: bool = True,
 ) -> Any:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         request_at = _now_iso()
@@ -167,6 +172,14 @@ def _wrap_method(
             )
             raise
 
+        def request_hashes() -> Optional[list]:
+            # The request's opening (config tools, system instruction,
+            # contents), hashed after the response, for estimating
+            # prompt-cache savings. Off, the hasher is never called.
+            if not prompt_hashes:
+                return None
+            return _pp.prompt_prefix_hashes(_pp.vertex_request_body(kwargs))
+
         if is_streaming:
             _post_obs(
                 transport, model, operation, tenant_id, environment,
@@ -177,6 +190,7 @@ def _wrap_method(
                 agent_id=agent_id, workflow_id=workflow_id,
                 application=application, tags=tags,
                 billing_account=_ba.billing_account_of_call(_ba.vertex_call_url(client_ref), None),
+                prompt_prefix_hashes=request_hashes(),
             )
             return response
 
@@ -200,6 +214,7 @@ def _wrap_method(
             # so its observation has none.
             provider_response_id=response_id(getattr(response, "response_id", None)),
             cache=cache,
+            prompt_prefix_hashes=request_hashes(),
         )
         return response
 
@@ -226,6 +241,7 @@ def install(
     workflow_id: Optional[str] = None,
     application: Optional[str] = None,
     tags: Optional[list] = None,
+    prompt_hashes: bool = True,
 ) -> None:
     """Monkey-patch a ``google.genai.Client`` (Vertex mode) ``models`` namespace.
 
@@ -266,5 +282,6 @@ def install(
                 application=application,
                 tags=tags,
                 client_ref=client,
+                prompt_hashes=prompt_hashes,
             ),
         )

@@ -147,6 +147,7 @@ export function wrap<T>(client: T, options: WrapOptions = {}): T {
     customer: config.customer,
     feature: config.feature,
     teamId: config.teamId,
+    promptHashes: options.promptHashes !== false,
   };
 
   if (provider === "openai") {
@@ -188,7 +189,11 @@ export function wrap<T>(client: T, options: WrapOptions = {}): T {
       config.workflowId,
       config.customer,
       config.feature,
-      { application: config.application, tags: config.tags },
+      {
+        application: config.application,
+        tags: config.tags,
+        promptHashes: options.promptHashes !== false,
+      },
     );
   } else {
     vertexProvider.install(
@@ -203,7 +208,11 @@ export function wrap<T>(client: T, options: WrapOptions = {}): T {
       config.workflowId,
       config.customer,
       config.feature,
-      { application: config.application, tags: config.tags },
+      {
+        application: config.application,
+        tags: config.tags,
+        promptHashes: options.promptHashes !== false,
+      },
     );
   }
   return client;

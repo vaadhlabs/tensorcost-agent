@@ -43,6 +43,7 @@
  */
 
 import { anthropicCache, bedrockCache, cacheFields, inputWithCache } from "../cache-usage.js";
+import { invokeModelBody, prefixHashesField, promptPrefixHashes } from "../prompt-prefix.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
 
@@ -291,7 +292,7 @@ export function install(
   workflowId: string | null = null,
   customer: string | null = null,
   feature: string | null = null,
-  scope: { application?: string | null; tags?: string[] } = {},
+  scope: { application?: string | null; tags?: string[]; promptHashes?: boolean } = {},
 ): void {
   if (!client || typeof client !== "object") return;
   const c = client as Record<string, unknown>;
@@ -325,6 +326,15 @@ export function install(
       typeof args.input.modelId === "string" ? args.input.modelId : "unknown";
 
     const { operation, isStreaming } = commandToOperation(context.commandName);
+
+    // The request's opening, hashed after the response, for estimating
+    // prompt-cache savings: Converse's input as sent, InvokeModel's body
+    // parsed from its JSON. Off, the hasher is never called.
+    const prefixHashes = (): { prompt_prefix_hashes?: string[] } => {
+      if (scope.promptHashes === false) return {};
+      const converse = operation === "bedrock.converse" || operation === "bedrock.converse_stream";
+      return prefixHashesField(promptPrefixHashes(converse ? args.input : invokeModelBody(args.input.body)));
+    };
 
     // Build wrap-time metadata bag (deployment + promptTemplateId).
     const bedrockMeta: Record<string, unknown> = {};
@@ -390,6 +400,7 @@ export function install(
         cost_usd_cents: null,
         status,
         ...responseIdField(requestIdOf(result)),
+        ...prefixHashes(),
         // Signal to operators that this is a streaming placeholder, not a gap.
         error_message:
           "streaming: per-chunk token accounting not yet implemented",
@@ -428,6 +439,7 @@ export function install(
         status: "success",
         error_message: null,
         ...responseIdField(requestIdOf(result)),
+        ...prefixHashes(),
       });
       return result;
     } catch (err) {

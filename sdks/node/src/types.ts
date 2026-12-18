@@ -168,6 +168,14 @@ export interface Observation {
    */
   response_model?: string;
   /**
+   * sha256 hashes of the first 4 KB, 16 KB and 64 KB of the request's prompt
+   * (tools, system, messages), shortest first, for estimating prompt-cache
+   * savings. Never the prompt itself. `[]` when the prompt is too short to
+   * cache; absent when the SDK had no request body it could read, the call
+   * failed, or `wrap({ promptHashes: false })`.
+   */
+  prompt_prefix_hashes?: string[];
+  /**
    * Routing-policy application scope from `wrap({ application })`. Lands in
    * `ai.ai_spend_events.application` (the server buckets unset ones under
    * `sdk:tier2`) and lets an application-scoped route collect evidence
@@ -230,6 +238,12 @@ export interface WrapOptions {
    * Falls back to `TENSORCOST_TEAM_ID`. Must match token-bound team when set.
    */
   teamId?: string;
+  /**
+   * Send hashes of each request's opening so TensorCost can estimate what
+   * prompt caching would save (default true). Only the hashes leave the
+   * process. `false` skips the hashing altogether.
+   */
+  promptHashes?: boolean;
   /**
    * When true (the default), any internal observation-pipeline error is
    * caught and logged via console.warn — the customer's call ALWAYS
