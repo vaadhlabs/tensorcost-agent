@@ -63,6 +63,8 @@ jobs:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
       - run: npm ci && npm run build
+      # Trusted publishing (OIDC) needs npm 11.5.1+; Node 20 ships npm 10.
+      - run: npm install -g npm@latest
       - name: Publish to npm (skip if version already live)
         run: |
           VERSION="$(node -p "require('./package.json').version")"
@@ -71,8 +73,6 @@ jobs:
             exit 0
           fi
           npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   npm-verticals:
     if: github.repository == 'vaadhlabs/tensorcost-agent' && github.event_name == 'push'
@@ -88,6 +88,8 @@ jobs:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
       - run: npm ci && npm run build && npm test
+      # Trusted publishing (OIDC) needs npm 11.5.1+; Node 20 ships npm 10.
+      - run: npm install -g npm@latest
       - name: Publish to npm (skip if version already live)
         run: |
           VERSION="$(node -p "require('./package.json').version")"
@@ -97,8 +99,6 @@ jobs:
             exit 0
           fi
           npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   pypi:
     if: github.repository == 'vaadhlabs/tensorcost-agent' && github.event_name == 'push'
@@ -116,3 +116,4 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: sdks/python/dist
+          skip-existing: true
