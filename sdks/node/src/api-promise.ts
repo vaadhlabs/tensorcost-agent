@@ -37,7 +37,7 @@
  * import on it (provider_response_id).
  */
 
-import { anthropicCache, cacheCount, inputWithCache, openAiCachedInput } from "./cache-usage.js";
+import { cacheCount, inputWithCache, openAiCachedInput } from "./cache-usage.js";
 import { billingAccountOfApiPromise, billingAccountOfCall } from "./billing-account.js";
 
 export interface Usage {

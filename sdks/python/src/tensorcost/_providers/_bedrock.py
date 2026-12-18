@@ -64,7 +64,7 @@ from .._models import Observation
 from .._transport import ObservationTransport
 
 from .._observation_scope import observation_scope
-from .._usage import bedrock_cache_usage, cache_fields, response_id, response_id_field, with_cache_in_input
+from .._usage import anthropic_cache_usage, bedrock_cache_usage, cache_fields, response_id, response_id_field, with_cache_in_input
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
 _log = logging.getLogger("tensorcost")
@@ -163,9 +163,11 @@ def _extract_invoke_model_tokens(response: Any) -> "tuple[int | None, int | None
         )
         return None, None
 
-    # Anthropic-on-Bedrock: usage.input_tokens / output_tokens
+    # Anthropic-on-Bedrock: usage.input_tokens / output_tokens. input_tokens
+    # leaves cache reads and writes out, as on Anthropic's API.
     if "input_tokens" in usage or "output_tokens" in usage:
-        return usage.get("input_tokens"), usage.get("output_tokens")
+        cache = anthropic_cache_usage(usage)
+        return with_cache_in_input(usage.get("input_tokens"), cache), usage.get("output_tokens"), cache
 
     # Amazon Nova / Titan: usage.inputTokens / outputTokens
     if "inputTokens" in usage or "outputTokens" in usage:
@@ -309,10 +311,12 @@ def _wrap_method(
             )
             return response
 
-        input_tokens, output_tokens = (
-            token_extractor(response) if token_extractor else (None, None)
-        )
+        counted = token_extractor(response) if token_extractor else (None, None)
+        input_tokens, output_tokens = counted[0], counted[1]
         cache: "tuple[int | None, int | None]" = (None, None)
+        if len(counted) == 3:
+            # InvokeModel body with an Anthropic usage block (headers carry no cache split).
+            input_tokens, output_tokens, cache = counted
         if operation == "bedrock.converse" and isinstance(response, dict):
             # Converse's inputTokens leaves cache reads and writes out.
             cache = bedrock_cache_usage(response.get("usage"))

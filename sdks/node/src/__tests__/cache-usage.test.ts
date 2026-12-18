@@ -136,6 +136,22 @@ describe("anthropic", () => {
     expect(observations[0]).toMatchObject({ input_tokens: 10050, cached_input_tokens: 9000, cache_write_tokens: 1000 });
   });
 
+  it("stream: current API repeats the same cache counts on both events and they are not added twice", async () => {
+    const { observations, client } = await observed(
+      () => sseResponse(claudeEvents(START, { ...START, output_tokens: 20 })),
+      "anthropic",
+    );
+    const stream = await client.messages.create({ ...askClaude, stream: true });
+    for await (const _ of stream) void _;
+    await settle();
+    expect(observations[0]).toMatchObject({
+      input_tokens: 10050,
+      cached_input_tokens: 9000,
+      cache_write_tokens: 1000,
+      output_tokens: 20,
+    });
+  });
+
   it("no cache fields when the provider reports none (a reported 0 counts as none)", async () => {
     const { observations, client } = await observed(
       () =>
@@ -277,5 +293,48 @@ describe("vertex cached content", () => {
     await flush();
     expect(observations[0]).toMatchObject({ input_tokens: 1000, cached_input_tokens: 600 });
     expect(observations[0]).not.toHaveProperty("cache_write_tokens");
+  });
+});
+
+describe("bedrock InvokeModel with a Claude body", () => {
+  // AWS documents no cache split for the token-count headers
+  // (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html, read 17 Dec 2026),
+  // so only the body path adds cache tokens back.
+  async function invoke(output: Record<string, unknown>, headers?: Record<string, string>) {
+    const { transport, observations } = fakeTransport();
+    const middlewares: Array<(next: any, ctx: any) => (args: any) => Promise<any>> = [];
+    const client = {
+      config: { serviceId: "Bedrock Runtime" },
+      middlewareStack: { add: (m: any) => middlewares.push(m), identify: () => [] },
+    };
+    bedrockProvider.install(client as any, transport, null, null, null);
+    const handler = middlewares[0]!(async () => ({ output, response: headers ? { headers } : undefined }), {
+      commandName: "InvokeModelCommand",
+    });
+    await handler({ input: { modelId: "us.anthropic.claude-sonnet-4-6", body: Buffer.from("{}") } });
+    await flush();
+    return observations[0]!;
+  }
+  const body = (usage: Record<string, number>) => ({ body: Buffer.from(JSON.stringify({ type: "message", usage })) });
+
+  it("adds cache reads and writes to input_tokens and reports them", async () => {
+    const obs = await invoke(body({ ...START, output_tokens: 20 }));
+    expect(obs).toMatchObject({ input_tokens: 10050, cached_input_tokens: 9000, cache_write_tokens: 1000, output_tokens: 20 });
+  });
+
+  it("a body with no cache fields is counted as before", async () => {
+    const obs = await invoke(body({ input_tokens: 50, output_tokens: 20 }));
+    expect(obs.input_tokens).toBe(50);
+    expect(obs).not.toHaveProperty("cached_input_tokens");
+  });
+
+  it("the token-count headers path is left as it was: headers win, no cache split", async () => {
+    const obs = await invoke(body({ ...START, output_tokens: 20 }), {
+      "x-amzn-bedrock-input-token-count": "10050",
+      "x-amzn-bedrock-output-token-count": "20",
+    });
+    expect(obs.input_tokens).toBe(10050);
+    expect(obs).not.toHaveProperty("cached_input_tokens");
+    expect(obs).not.toHaveProperty("cache_write_tokens");
   });
 });

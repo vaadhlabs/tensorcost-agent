@@ -29,7 +29,12 @@ said which part was cached, so that part was priced at the full input rate.
   and the totals on `message_delta`; the SDK keeps the latest of each. OpenAI
   reports cached tokens on the last chunk, and only when
   `stream_options.include_usage` is on.
-- Bedrock streams and `InvokeModel` calls are not counted yet.
+- **Bedrock `InvokeModel` with a Claude body gets the same treatment.** When the
+  response body reports cache reads or writes, `input_tokens` includes them and
+  the two fields are sent. When AWS's token-count headers are present, the SDK
+  uses their totals as before: AWS doesn't say whether those include cache
+  tokens, so cache reads and writes aren't split out on those calls. Their
+  input and output counts are unchanged. Bedrock streams still carry no counts.
 
 ## 1.9.0 — unreleased
 

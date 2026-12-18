@@ -42,7 +42,7 @@
  *   immediately in wrap.ts (before this module is called).
  */
 
-import { bedrockCache, cacheFields, inputWithCache } from "../cache-usage.js";
+import { anthropicCache, bedrockCache, cacheFields, inputWithCache } from "../cache-usage.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
 
@@ -170,7 +170,7 @@ function commandToOperation(commandName: string | undefined): {
  */
 function extractInvokeModelTokens(
   output: Record<string, unknown>,
-): { input: number | null; output: number | null } {
+): { input: number | null; output: number | null; cachedInput?: number | null; cacheWrite?: number | null } {
   // The `body` field is a Uint8Array (or Buffer in Node).
   const rawBody = output.body;
   if (!rawBody) return { input: null, output: null };
@@ -214,9 +214,18 @@ function extractInvokeModelTokens(
     typeof usage.input_tokens === "number" ||
     typeof usage.output_tokens === "number"
   ) {
+    // A Claude body counts like Anthropic's API: input_tokens leaves cache
+    // reads and writes out, so the observation adds them back.
+    const { cachedInput, cacheWrite } = anthropicCache(usage);
     return {
-      input: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
+      input: inputWithCache(
+        typeof usage.input_tokens === "number" ? usage.input_tokens : null,
+        cachedInput,
+        cacheWrite,
+      ),
       output: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+      cachedInput,
+      cacheWrite,
     };
   }
 
@@ -401,8 +410,11 @@ export function install(
         ({ input, output } = converse);
         cache = converse;
       } else {
-        ({ input, output } =
-          tokensFromHeaders(result.response) ?? extractInvokeModelTokens(result.output));
+        // The token-count headers win when present; AWS doesn't document whether
+        // they include cache tokens, so only the body path splits them out.
+        const counted = tokensFromHeaders(result.response) ?? extractInvokeModelTokens(result.output);
+        ({ input, output } = counted);
+        cache = counted as { cachedInput?: number | null; cacheWrite?: number | null };
       }
 
       postObservation(transport, overhead, {

@@ -5,6 +5,7 @@ provider reported them."""
 from __future__ import annotations
 
 from types import SimpleNamespace
+import json
 from typing import Any
 
 import pytest
@@ -70,6 +71,14 @@ def test_anthropic_stream_totals_on_message_delta(anthropic_client, recording_tr
         {"input_tokens": 50, "cache_read_input_tokens": 9000, "cache_creation_input_tokens": 1000, "output_tokens": 20},
     ), stream=True)
     assert (obs["input_tokens"], obs["cached_input_tokens"], obs["cache_write_tokens"]) == (10050, 9000, 1000)
+
+
+def test_anthropic_stream_repeating_cache_counts_on_both_events(anthropic_client, recording_transport):
+    # Current API repeats the same counts on message_start and message_delta: not added twice.
+    obs = _anthropic_obs(anthropic_client, recording_transport,
+                         _anthropic_stream(START_USAGE, {**START_USAGE, "output_tokens": 20}), stream=True)
+    assert (obs["input_tokens"], obs["cached_input_tokens"], obs["cache_write_tokens"]) == (10050, 9000, 1000)
+    assert obs["output_tokens"] == 20
 
 
 def test_anthropic_stream_without_cache_fields(anthropic_client, recording_transport):
@@ -155,3 +164,59 @@ def test_vertex_cached_content(vertex_client, recording_transport):
     obs = recording_transport.observations[-1]
     assert (obs["input_tokens"], obs["cached_input_tokens"]) == (1000, 600)
     assert "cache_write_tokens" not in obs
+
+
+def _invoke(bedrock_client, transport, usage, headers=None):
+    import io
+    resp = {"body": io.BytesIO(json.dumps({"type": "message", "usage": usage}).encode())}
+    if headers:
+        resp["ResponseMetadata"] = {"HTTPHeaders": headers}
+    bedrock_client.invoke_model.return_value = resp
+    _bedrock.install(bedrock_client, transport, tenant_id=None, environment=None, connection_id=None)
+    bedrock_client.invoke_model(modelId="us.anthropic.claude-sonnet-4-6")
+    return transport.observations[-1]
+
+
+def test_bedrock_invoke_model_claude_body_adds_cache(bedrock_client, recording_transport):
+    obs = _invoke(bedrock_client, recording_transport, {**START_USAGE, "output_tokens": 20})
+    assert (obs["input_tokens"], obs["cached_input_tokens"], obs["cache_write_tokens"]) == (10050, 9000, 1000)
+    assert obs["output_tokens"] == 20
+
+
+def test_bedrock_invoke_model_claude_body_without_cache(bedrock_client, recording_transport):
+    obs = _invoke(bedrock_client, recording_transport, {"input_tokens": 50, "output_tokens": 20})
+    assert obs["input_tokens"] == 50
+    assert "cached_input_tokens" not in obs
+
+
+def test_bedrock_invoke_model_headers_path_unchanged(bedrock_client, recording_transport):
+    # AWS documents no cache split for the token-count headers, so they win and add nothing.
+    obs = _invoke(bedrock_client, recording_transport, {**START_USAGE, "output_tokens": 20}, headers={
+        "x-amzn-bedrock-input-token-count": "10050", "x-amzn-bedrock-output-token-count": "20"})
+    assert obs["input_tokens"] == 10050
+    assert "cached_input_tokens" not in obs and "cache_write_tokens" not in obs
+
+
+def test_route_stream_result_unobservable_stream_never_raises_into_the_call():
+    from tensorcost._typed_response import route_stream_result
+    from tensorcost._usage import anthropic_event_cache
+
+    calls = []
+    sentinel = object()  # not a generator, so nothing can observe it
+
+    def finish6(i, o, e, r, m, c):
+        calls.append(("six", c))
+
+    assert route_stream_result(None, None, sentinel, None, None, finish6, (), {}, lambda _: None, anthropic_event_cache, True) is sentinel
+    assert calls == [("six", (None, None))]
+
+    def finish5(i, o, e, r, m):  # arity mismatch: must fall back, not raise
+        calls.append(("five", None))
+
+    assert route_stream_result(None, None, sentinel, None, None, finish5, (), {}, lambda _: None, anthropic_event_cache, True) is sentinel
+    assert calls[-1] == ("five", None)
+
+    def boom(*a):
+        raise RuntimeError("x")
+
+    assert route_stream_result(None, None, sentinel, None, None, boom, (), {}, lambda _: None, anthropic_event_cache, True) is sentinel

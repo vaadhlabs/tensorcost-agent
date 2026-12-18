@@ -167,7 +167,16 @@ def route_stream_result(
     if chunk_model is None:
         finish(None, None, None, None)
     elif chunk_cache is not None:
-        finish(None, None, None, None, None, (None, None))
+        try:
+            finish(None, None, None, None, None, (None, None))
+        except TypeError:
+            # A finish that doesn't take the cache argument must not raise into the call.
+            try:
+                finish(None, None, None, None, None)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception:  # noqa: BLE001
+            pass
     else:
         finish(None, None, None, None, None)
     return stream
