@@ -134,6 +134,8 @@ def route_stream_result(
     args: tuple,
     kwargs: Mapping[str, Any],
     chunk_model: Optional[Callable[[Any], Optional[str]]] = None,
+    chunk_cache: Optional[Callable[[Any], Any]] = None,
+    cache_excluded_from_input: bool = False,
 ) -> Any:
     """A streamed proxy answer as the SDK's own Stream, observed when it ends.
 
@@ -159,9 +161,13 @@ def route_stream_result(
     else:
         stream = raw_stream
     if can_observe_stream(stream):
-        return observe_stream(stream, chunk_usage, chunk_id, finish, chunk_model)
+        return observe_stream(
+            stream, chunk_usage, chunk_id, finish, chunk_model, chunk_cache, cache_excluded_from_input,
+        )
     if chunk_model is None:
         finish(None, None, None, None)
+    elif chunk_cache is not None:
+        finish(None, None, None, None, None, (None, None))
     else:
         finish(None, None, None, None, None)
     return stream

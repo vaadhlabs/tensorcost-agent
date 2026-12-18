@@ -42,6 +42,7 @@
  *   immediately in wrap.ts (before this module is called).
  */
 
+import { bedrockCache, cacheFields, inputWithCache } from "../cache-usage.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
 
@@ -248,13 +249,21 @@ function extractInvokeModelTokens(
  */
 function extractConverseTokens(
   output: Record<string, unknown>,
-): { input: number | null; output: number | null } {
+): { input: number | null; output: number | null; cachedInput?: number | null; cacheWrite?: number | null } {
   const usage = output.usage as Record<string, unknown> | undefined;
   if (!usage || typeof usage !== "object") {
     return { input: null, output: null };
   }
+  // inputTokens leaves cache reads and writes out; the observation counts them in.
+  const { cachedInput, cacheWrite } = bedrockCache(usage);
   return {
-    input: typeof usage.inputTokens === "number" ? usage.inputTokens : null,
+    input: inputWithCache(
+      typeof usage.inputTokens === "number" ? usage.inputTokens : null,
+      cachedInput,
+      cacheWrite,
+    ),
+    cachedInput,
+    cacheWrite,
     output: typeof usage.outputTokens === "number" ? usage.outputTokens : null,
   };
 }
@@ -385,9 +394,12 @@ export function install(
 
       let input: number | null = null;
       let output: number | null = null;
+      let cache: { cachedInput?: number | null; cacheWrite?: number | null } = {};
 
       if (operation === "bedrock.converse") {
-        ({ input, output } = extractConverseTokens(result.output));
+        const converse = extractConverseTokens(result.output);
+        ({ input, output } = converse);
+        cache = converse;
       } else {
         ({ input, output } =
           tokensFromHeaders(result.response) ?? extractInvokeModelTokens(result.output));
@@ -399,6 +411,7 @@ export function install(
         response_at: nowIso(),
         input_tokens: input,
         output_tokens: output,
+        ...cacheFields(cache),
         cost_usd_cents: null,
         status: "success",
         error_message: null,

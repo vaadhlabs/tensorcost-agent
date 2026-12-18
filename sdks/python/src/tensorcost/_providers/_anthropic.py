@@ -32,7 +32,11 @@ from .._typed_response import UNTYPED, replay_through_client, route_stream_resul
 from .._usage import (
     anthropic_event_id,
     anthropic_event_model,
+    anthropic_cache_usage,
+    anthropic_event_cache,
     anthropic_event_usage,
+    cache_fields,
+    with_cache_in_input,
     can_observe_stream,
     observe_stream,
     parsed_for_usage,
@@ -105,6 +109,13 @@ def _extract_usage(response: Any) -> tuple[int | None, int | None]:
     )
 
 
+def _extract_cache(response: Any) -> tuple[int | None, int | None]:
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    return anthropic_cache_usage(usage)
+
+
 def _post_obs(
     transport: ObservationTransport,
     model: str,
@@ -127,6 +138,7 @@ def _post_obs(
     metadata: Optional[dict] = None,
     provider_response_id: Optional[str] = None,
     response_model: Optional[str] = None,
+    cache: tuple[int | None, int | None] = (None, None),
 ) -> None:
     obs: dict = {
         "sdk_version": _SDK_VERSION,
@@ -137,6 +149,8 @@ def _post_obs(
         "response_at": _now_iso(),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        # Reads and writes, as parts of input_tokens; absent when none.
+        **cache_fields(cache),
         "cost_usd_cents": None,
         "status": status,
         "error_message": error_message,
@@ -302,6 +316,7 @@ def _wrap_method(
             billing_account: Optional[str] = None,
             response_id: Optional[str] = None,
             served_model: Optional[str] = None,
+            cache: tuple[int | None, int | None] = (None, None),
         ) -> None:
             _post_obs(
                 transport, str(model), tenant_id, environment,
@@ -315,6 +330,7 @@ def _wrap_method(
                 metadata=obs_metadata,
                 provider_response_id=response_id,
                 response_model=served_model,
+                cache=cache,
             )
 
         def call_provider() -> Any:
@@ -329,12 +345,16 @@ def _wrap_method(
             if kwargs.get("stream") is True and can_observe_stream(response):
                 return observe_stream(
                     response, anthropic_event_usage, anthropic_event_id,
-                    lambda i, o, err, rid, m: post(i, o, err, billing_account, rid, m),
-                    anthropic_event_model,
+                    lambda i, o, err, rid, m, c: post(i, o, err, billing_account, rid, m, c),
+                    anthropic_event_model, anthropic_event_cache, True,
                 )
             parsed = parsed_for_usage(response)
             input_tokens, output_tokens = _extract_usage(parsed)
-            post(input_tokens, output_tokens, None, billing_account, response_id_of(parsed), response_model_of(parsed))
+            cache = _extract_cache(parsed)
+            post(
+                with_cache_in_input(input_tokens, cache), output_tokens, None, billing_account,
+                response_id_of(parsed), response_model_of(parsed), cache,
+            )
             return response
 
         # anthropic_layer() pins install() to govern while the proxy has no
@@ -444,13 +464,18 @@ def _wrap_method(
             if is_streaming:
                 return route_stream_result(
                     client_ref, _create_of, proxy_result, anthropic_event_usage, anthropic_event_id,
-                    lambda i, o, err, rid, m: post(i, o, err, None, rid, m), args, kwargs, anthropic_event_model,
+                    lambda i, o, err, rid, m, c: post(i, o, err, None, rid, m, c), args, kwargs,
+                    anthropic_event_model, anthropic_event_cache, True,
                 )
 
             # Proxy success, as anthropic's own Message where we can.
             resp_dict = proxy_result if isinstance(proxy_result, dict) else {}
             input_tokens, output_tokens = _extract_usage(resp_dict)
-            post(input_tokens, output_tokens, None, None, response_id_of(resp_dict), response_model_of(resp_dict))
+            cache = _extract_cache(resp_dict)
+            post(
+                with_cache_in_input(input_tokens, cache), output_tokens, None, None,
+                response_id_of(resp_dict), response_model_of(resp_dict), cache,
+            )
             resp = sink[0] if sink else None
             typed = replay_through_client(
                 client_ref, _create_of, args, kwargs,

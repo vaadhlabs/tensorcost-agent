@@ -30,6 +30,9 @@ import weakref
 from typing import Any, Callable, Iterator, Optional
 
 Usage = tuple[Optional[int], Optional[int]]
+# Prompt-cache tokens: (read from the cache, written to it). None means the
+# provider said nothing; a reported 0 is also None, so the key stays off the wire.
+CacheUsage = tuple[Optional[int], Optional[int]]
 FinishFn = Callable[[Optional[int], Optional[int], Optional[BaseException], Optional[str]], None]
 # With ``chunk_model``: finish(input, output, error, response_id, response_model).
 FinishWithModelFn = Callable[
@@ -51,6 +54,83 @@ def _field(obj: Any, name: str) -> Any:
 
 def _int(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _count(value: Any) -> Optional[int]:
+    """A cache token count worth sending: a positive int, else None."""
+    n = _int(value)
+    return n if n is not None and n > 0 else None
+
+
+def _detail(usage: Any, name: str, key: str) -> Optional[int]:
+    details = _field(usage, name)
+    return _count(_field(details, key)) if details is not None else None
+
+
+def anthropic_cache_usage(usage: Any) -> CacheUsage:
+    """Anthropic: ``cache_read_input_tokens`` and ``cache_creation_input_tokens``.
+
+    Anthropic's ``input_tokens`` leaves both out, so the observation's input
+    is the sum of the three (see ``with_cache_in_input``).
+    """
+    if usage is None:
+        return None, None
+    return (
+        _count(_field(usage, "cache_read_input_tokens")),
+        _count(_field(usage, "cache_creation_input_tokens")),
+    )
+
+
+def openai_cache_usage(usage: Any) -> CacheUsage:
+    """OpenAI: ``prompt_tokens_details.cached_tokens``, already inside ``prompt_tokens``."""
+    if usage is None:
+        return None, None
+    return _detail(usage, "prompt_tokens_details", "cached_tokens"), None
+
+
+def bedrock_cache_usage(usage: Any) -> CacheUsage:
+    """Bedrock Converse ``usage``: ``cacheReadInputTokens`` and ``cacheWriteInputTokens``.
+
+    Bedrock's ``inputTokens`` leaves both out. The prompt-caching guide says:
+    "When prompt caching is enabled, the `inputTokens` field represents only
+    the non-cached input tokens ... total input tokens = inputTokens +
+    cacheReadInputTokens + cacheWriteInputTokens"
+    (https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html,
+    field list: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html,
+    read 17 Dec 2026). See ``with_cache_in_input``.
+    """
+    if usage is None:
+        return None, None
+    return (
+        _count(_field(usage, "cacheReadInputTokens")),
+        _count(_field(usage, "cacheWriteInputTokens")),
+    )
+
+
+def vertex_cache_usage(usage: Any) -> CacheUsage:
+    """Vertex ``usage_metadata.cached_content_token_count``, already inside ``prompt_token_count``."""
+    if usage is None:
+        return None, None
+    return _count(_field(usage, "cached_content_token_count") or _field(usage, "cachedContentTokenCount")), None
+
+
+def with_cache_in_input(input_tokens: Optional[int], cache: CacheUsage) -> Optional[int]:
+    """Input for a provider whose input count excludes cache tokens: the sum of all three."""
+    read, write = cache
+    if read is None and write is None:
+        return input_tokens
+    return (input_tokens or 0) + (read or 0) + (write or 0)
+
+
+def cache_fields(cache: CacheUsage) -> dict[str, int]:
+    """``cached_input_tokens`` and ``cache_write_tokens``, each absent when not reported."""
+    read, write = cache
+    out: dict[str, int] = {}
+    if read is not None:
+        out["cached_input_tokens"] = read
+    if write is not None:
+        out["cache_write_tokens"] = write
+    return out
 
 
 def response_id(value: Any) -> Optional[str]:
@@ -155,6 +235,21 @@ def anthropic_event_usage(event: Any) -> Usage:
     return _int(_field(usage, "input_tokens")), _int(_field(usage, "output_tokens"))
 
 
+def anthropic_event_cache(event: Any) -> CacheUsage:
+    kind = _field(event, "type")
+    if kind == "message_start":
+        usage = _field(_field(event, "message"), "usage")
+    elif kind == "message_delta":
+        usage = _field(event, "usage")
+    else:
+        return None, None
+    return anthropic_cache_usage(usage)
+
+
+def openai_chunk_cache(chunk: Any) -> CacheUsage:
+    return openai_cache_usage(_field(chunk, "usage"))
+
+
 def can_observe_stream(stream: Any) -> bool:
     return inspect.isgenerator(getattr(stream, "_iterator", None)) or inspect.isgenerator(stream)
 
@@ -165,11 +260,17 @@ def observe_stream(
     chunk_id: Callable[[Any], Optional[str]],
     finish: Any,
     chunk_model: Optional[Callable[[Any], Optional[str]]] = None,
+    chunk_cache: Optional[Callable[[Any], CacheUsage]] = None,
+    cache_excluded_from_input: bool = False,
 ) -> Any:
     """Calls ``finish(input, output, error, response_id)`` once, when ``stream`` ends.
 
     With ``chunk_model``, ``finish`` also gets the last model a chunk named
-    (FinishWithModelFn).
+    (FinishWithModelFn). With ``chunk_cache`` as well, ``finish`` gets a sixth
+    argument, the last cache read and write counts any chunk reported
+    (CacheUsage). ``cache_excluded_from_input`` says the provider's input
+    count leaves those out (Anthropic), so the input handed to ``finish`` is
+    the sum. A stream that reports no cache fields hands over (None, None).
 
     Check ``can_observe_stream`` first. A provider SDK Stream is returned as
     itself (same type, still a context manager): its ``_iterator`` generator
@@ -177,7 +278,7 @@ def observe_stream(
     exhausted, raised, closed, or garbage-collected unread. A bare generator
     (the proxy's dict chunks, for clients we can't type) comes back wrapped.
     """
-    state: dict[str, Any] = {"in": None, "out": None, "id": None, "model": None, "done": False}
+    state: dict[str, Any] = {"in": None, "out": None, "id": None, "model": None, "read": None, "write": None, "done": False}
     lock = threading.Lock()
 
     def done(error: Optional[BaseException] = None) -> None:
@@ -188,8 +289,12 @@ def observe_stream(
         try:
             if chunk_model is None:
                 finish(state["in"], state["out"], error, state["id"])
-            else:
+            elif chunk_cache is None:
                 finish(state["in"], state["out"], error, state["id"], state["model"])
+            else:
+                cache = (state["read"], state["write"])
+                total = with_cache_in_input(state["in"], cache) if cache_excluded_from_input else state["in"]
+                finish(total, state["out"], error, state["id"], state["model"], cache)
         except Exception:  # noqa: BLE001
             pass
 
@@ -208,6 +313,12 @@ def observe_stream(
                         m = chunk_model(item)
                         if m is not None:
                             state["model"] = m
+                    if chunk_cache is not None:
+                        r, w = chunk_cache(item)
+                        if r is not None:
+                            state["read"] = r
+                        if w is not None:
+                            state["write"] = w
                 except Exception:  # noqa: BLE001
                     pass
                 yield item

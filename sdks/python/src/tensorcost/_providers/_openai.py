@@ -52,7 +52,10 @@ from .._budget_signals import report_would_refuse
 from .._request_options import split_request_options
 from .._typed_response import UNTYPED, replay_through_client, route_stream_result
 from .._usage import (
+    cache_fields,
     can_observe_stream,
+    openai_cache_usage,
+    openai_chunk_cache,
     observe_stream,
     openai_chunk_id,
     openai_chunk_model,
@@ -110,6 +113,13 @@ def _extract_usage(response: Any) -> tuple[int | None, int | None]:
     )
 
 
+def _extract_cache(response: Any) -> tuple[int | None, int | None]:
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    return openai_cache_usage(usage)
+
+
 def _post_obs(
     transport: ObservationTransport,
     model: str,
@@ -134,6 +144,7 @@ def _post_obs(
     metadata: Optional[dict] = None,
     provider_response_id: Optional[str] = None,
     response_model: Optional[str] = None,
+    cache: tuple[int | None, int | None] = (None, None),
 ) -> None:
     obs: dict = {
         "sdk_version": _SDK_VERSION,
@@ -144,6 +155,8 @@ def _post_obs(
         "response_at": _now_iso(),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        # Cached prompt tokens, a part of input_tokens; absent when none.
+        **cache_fields(cache),
         "cost_usd_cents": None,
         "status": status,
         "error_message": error_message,
@@ -317,6 +330,7 @@ def _wrap_method(
             billing_account: Optional[str] = None,
             response_id: Optional[str] = None,
             served_model: Optional[str] = None,
+            cache: tuple[int | None, int | None] = (None, None),
         ) -> None:
             _post_obs(
                 transport, str(model), operation, tenant_id, environment,
@@ -331,6 +345,7 @@ def _wrap_method(
                 metadata=obs_metadata,
                 provider_response_id=response_id,
                 response_model=served_model,
+                cache=cache,
             )
 
         def fallback(reason: str) -> None:
@@ -366,12 +381,15 @@ def _wrap_method(
             if kwargs.get("stream") is True and can_observe_stream(response):
                 return observe_stream(
                     response, openai_chunk_usage, openai_chunk_id,
-                    lambda i, o, err, rid, m: post(i, o, err, billing_account, rid, m),
-                    openai_chunk_model,
+                    lambda i, o, err, rid, m, c: post(i, o, err, billing_account, rid, m, c),
+                    openai_chunk_model, openai_chunk_cache,
                 )
             parsed = parsed_for_usage(response)
             input_tokens, output_tokens = _extract_usage(parsed)
-            post(input_tokens, output_tokens, None, billing_account, response_id_of(parsed), response_model_of(parsed))
+            post(
+                input_tokens, output_tokens, None, billing_account,
+                response_id_of(parsed), response_model_of(parsed), _extract_cache(parsed),
+            )
             return response
 
         wants_proxy = (
@@ -486,14 +504,18 @@ def _wrap_method(
         if is_streaming:
             return route_stream_result(
                 client_ref, _create_of, proxy_result, openai_chunk_usage, openai_chunk_id,
-                lambda i, o, err, rid, m: post(i, o, err, None, rid, m), args, kwargs, openai_chunk_model,
+                lambda i, o, err, rid, m, c: post(i, o, err, None, rid, m, c), args, kwargs,
+                openai_chunk_model, openai_chunk_cache,
             )
 
         # Proxy success: openai's own type for it (ChatCompletion, or the
         # raw-response wrapper under with_raw_response).
         resp_dict = proxy_result if isinstance(proxy_result, dict) else {}
         input_tokens, output_tokens = _extract_usage(resp_dict)
-        post(input_tokens, output_tokens, None, None, response_id_of(resp_dict), response_model_of(resp_dict))
+        post(
+            input_tokens, output_tokens, None, None,
+            response_id_of(resp_dict), response_model_of(resp_dict), _extract_cache(resp_dict),
+        )
         resp = sink[0] if sink else None
         typed = replay_through_client(
             client_ref, _create_of, args, kwargs,

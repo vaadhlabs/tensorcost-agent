@@ -7,6 +7,7 @@
  * contract: no applied mode, fail-open transport, streaming placeholders.
  */
 
+import { cacheFields, vertexCachedInput } from "../cache-usage.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
 
@@ -39,7 +40,7 @@ function resolveModel(args: unknown[]): string {
 
 function extractUsage(
   response: unknown,
-): { input: number | null; output: number | null } {
+): { input: number | null; output: number | null; cachedInput?: number | null } {
   if (!response || typeof response !== "object") {
     return { input: null, output: null };
   }
@@ -54,6 +55,8 @@ function extractUsage(
   return {
     input: typeof inputRaw === "number" ? inputRaw : null,
     output: typeof outputRaw === "number" ? outputRaw : null,
+    // promptTokenCount already includes the cached part.
+    cachedInput: vertexCachedInput(u),
   };
 }
 
@@ -142,12 +145,13 @@ function wrapMethod(
         return response;
       }
 
-      const { input, output } = extractUsage(response);
+      const { input, output, cachedInput } = extractUsage(response);
       postObservation(opts.transport, overhead, {
         ...commonFields,
         response_at: nowIso(),
         input_tokens: input,
         output_tokens: output,
+        ...cacheFields({ cachedInput }),
         cost_usd_cents: null,
         status: "success",
         error_message: null,

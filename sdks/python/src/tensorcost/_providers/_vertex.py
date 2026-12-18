@@ -35,7 +35,7 @@ from typing import Any, Callable, Optional
 from .._models import Observation
 from .._transport import ObservationTransport
 from .._observation_scope import observation_scope
-from .._usage import response_id, response_id_field
+from .._usage import cache_fields, response_id, response_id_field, vertex_cache_usage
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
 
@@ -95,6 +95,7 @@ def _post_obs(
     tags: Optional[list] = None,
     billing_account: Optional[str] = None,
     provider_response_id: Optional[str] = None,
+    cache: "tuple[int | None, int | None]" = (None, None),
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -105,6 +106,8 @@ def _post_obs(
         "response_at": _now_iso(),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        # Cache reads and writes, parts of input_tokens; absent when none.
+        **cache_fields(cache),
         "cost_usd_cents": None,
         "status": status,
         "error_message": error_message,
@@ -180,6 +183,11 @@ def _wrap_method(
         input_tokens, output_tokens = (
             token_extractor(response) if token_extractor else (None, None)
         )
+        usage_meta = getattr(response, "usage_metadata", None)
+        if usage_meta is None and isinstance(response, dict):
+            usage_meta = response.get("usage_metadata")
+        # prompt_token_count already includes the cached part.
+        cache = vertex_cache_usage(usage_meta)
         _post_obs(
             transport, model, operation, tenant_id, environment,
             connection_id, correlation_id, request_at, input_tokens,
@@ -191,6 +199,7 @@ def _wrap_method(
             # GenerateContentResponse.response_id. A stream isn't read here,
             # so its observation has none.
             provider_response_id=response_id(getattr(response, "response_id", None)),
+            cache=cache,
         )
         return response
 

@@ -11,6 +11,7 @@
  */
 
 import type { Observation } from "../types.js";
+import { anthropicCache, cacheFields, inputWithCache } from "../cache-usage.js";
 import type { ObservationTransport } from "../transport.js";
 import {
   proxyRequest,
@@ -105,10 +106,13 @@ function extractUsage(response: unknown): Usage {
     return { input: null, output: null, responseId, responseModel };
   }
   const u = usage as Record<string, unknown>;
-  const input = typeof u.input_tokens === "number" ? u.input_tokens : null;
+  const rawInput = typeof u.input_tokens === "number" ? u.input_tokens : null;
   const output =
     typeof u.output_tokens === "number" ? u.output_tokens : null;
-  return { input, output, responseId, responseModel };
+  // input_tokens leaves cache reads and writes out; the observation counts them in.
+  const { cachedInput, cacheWrite } = anthropicCache(u);
+  const input = inputWithCache(rawInput, cachedInput, cacheWrite);
+  return { input, output, cachedInput, cacheWrite, responseId, responseModel };
 }
 
 /**
@@ -207,6 +211,7 @@ function wrapMethod(
       response_at: nowIso(),
       input_tokens: o.usage?.input ?? null,
       output_tokens: o.usage?.output ?? null,
+      ...cacheFields(o.usage),
       cost_usd_cents: null,
       status: o.status,
       error_message:

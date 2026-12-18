@@ -64,7 +64,7 @@ from .._models import Observation
 from .._transport import ObservationTransport
 
 from .._observation_scope import observation_scope
-from .._usage import response_id, response_id_field
+from .._usage import bedrock_cache_usage, cache_fields, response_id, response_id_field, with_cache_in_input
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
 _log = logging.getLogger("tensorcost")
@@ -218,6 +218,7 @@ def _post_obs(
     tags: Optional[list] = None,
     billing_account: Optional[str] = None,
     provider_response_id: Optional[str] = None,
+    cache: "tuple[int | None, int | None]" = (None, None),
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -228,6 +229,8 @@ def _post_obs(
         "response_at": _now_iso(),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        # Cache reads and writes, parts of input_tokens; absent when none.
+        **cache_fields(cache),
         "cost_usd_cents": None,
         "status": status,
         "error_message": error_message,
@@ -309,6 +312,11 @@ def _wrap_method(
         input_tokens, output_tokens = (
             token_extractor(response) if token_extractor else (None, None)
         )
+        cache: "tuple[int | None, int | None]" = (None, None)
+        if operation == "bedrock.converse" and isinstance(response, dict):
+            # Converse's inputTokens leaves cache reads and writes out.
+            cache = bedrock_cache_usage(response.get("usage"))
+            input_tokens = with_cache_in_input(input_tokens, cache)
         _post_obs(
             transport, str(model), operation, tenant_id, environment,
             connection_id, correlation_id, request_at, input_tokens,
@@ -318,6 +326,7 @@ def _wrap_method(
             application=application, tags=tags,
             billing_account=_ba.bedrock_account_of_client(client_ref),
             provider_response_id=_request_id(response),
+            cache=cache,
         )
         return response
 

@@ -16,6 +16,7 @@
  */
 
 import type { Observation, Operation } from "../types.js";
+import { cacheFields, openAiCachedInput } from "../cache-usage.js";
 import type { ObservationTransport } from "../transport.js";
 import {
   proxyRequest,
@@ -113,7 +114,8 @@ function extractUsage(response: unknown): Usage {
   const input = typeof u.prompt_tokens === "number" ? u.prompt_tokens : null;
   const output =
     typeof u.completion_tokens === "number" ? u.completion_tokens : null;
-  return { input, output, responseId, responseModel };
+  // prompt_tokens already includes the cached part.
+  return { input, output, cachedInput: openAiCachedInput(u), responseId, responseModel };
 }
 
 /**
@@ -227,6 +229,7 @@ function wrapMethod(
       response_at: nowIso(),
       input_tokens: o.usage?.input ?? null,
       output_tokens: o.usage?.output ?? null,
+      ...cacheFields(o.usage),
       cost_usd_cents: null,
       status: o.status,
       error_message:

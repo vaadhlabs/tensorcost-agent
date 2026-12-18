@@ -3,6 +3,34 @@
 All notable changes to the `tensorcost` Python SDK are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.9.1 — unreleased
+
+**Calls that read from the prompt cache are now counted in full.** Anthropic's
+`input_tokens` leaves out the tokens a call read from the cache and the tokens
+it wrote to it, and the SDK sent only `input_tokens`. A team that caches a
+10,000-token system prompt saw most of that input missing from its spend.
+OpenAI's `prompt_tokens` already includes cached tokens, but the SDK never
+said which part was cached, so that part was priced at the full input rate.
+
+- **`input_tokens` is everything the model read.** For Anthropic and for
+  Bedrock Converse it is now the uncached tokens plus the cache reads plus the
+  cache writes. For OpenAI and Vertex it is unchanged, because those counts
+  already include the cached part.
+- **Two new fields say how much of it came from the cache.**
+  `cached_input_tokens` is what the call read from the cache (OpenAI
+  `prompt_tokens_details.cached_tokens`, Anthropic `cache_read_input_tokens`,
+  Bedrock `cacheReadInputTokens`, Vertex `cachedContentTokenCount`).
+  `cache_write_tokens` is what it wrote (Anthropic
+  `cache_creation_input_tokens`, Bedrock `cacheWriteInputTokens`). Both are
+  parts of `input_tokens`, so TensorCost prices each at its own rate.
+- **A call that cached nothing sends neither field.** So does a stream that
+  never reported usage; the SDK doesn't fill in zeros.
+- **Streams are covered.** Anthropic's cache counts arrive on `message_start`
+  and the totals on `message_delta`; the SDK keeps the latest of each. OpenAI
+  reports cached tokens on the last chunk, and only when
+  `stream_options.include_usage` is on.
+- Bedrock streams and `InvokeModel` calls are not counted yet.
+
 ## 1.9.0 — unreleased
 
 **A 429 from TensorCost is pacing, not an outage, and a call it lets

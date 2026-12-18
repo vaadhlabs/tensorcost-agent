@@ -50,6 +50,13 @@ export interface Observation {
   response_at: string;
   input_tokens: number | null;
   output_tokens: number | null;
+  /**
+   * Prompt-cache tokens read, a part of `input_tokens` (which counts
+   * everything the model read). Absent when the provider reported none.
+   */
+  cached_input_tokens?: number;
+  /** Prompt-cache tokens written, also a part of `input_tokens`. Absent when none. */
+  cache_write_tokens?: number;
   cost_usd_cents: number | null;
   status: ObservationStatus;
   error_message: string | null;

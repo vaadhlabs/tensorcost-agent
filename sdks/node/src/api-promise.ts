@@ -37,11 +37,17 @@
  * import on it (provider_response_id).
  */
 
+import { anthropicCache, cacheCount, inputWithCache, openAiCachedInput } from "./cache-usage.js";
 import { billingAccountOfApiPromise, billingAccountOfCall } from "./billing-account.js";
 
 export interface Usage {
+  /** Everything the model read, cache reads and writes included. */
   input: number | null;
   output: number | null;
+  /** Read from the prompt cache; a part of `input`. Null when not reported. */
+  cachedInput?: number | null;
+  /** Written to the prompt cache; a part of `input`. Null when not reported. */
+  cacheWrite?: number | null;
   /** The provider's id for the call: chatcmpl-/cmpl-, msg_, Bedrock's request id. */
   responseId?: string | null;
   /**
@@ -401,7 +407,11 @@ export function openAiStreamTracker(): StreamUsageTracker {
       model = responseModelOf(chunk) ?? model;
       const u = (chunk as { usage?: Record<string, unknown> | null } | null)?.usage;
       if (u && typeof u === "object") {
-        usage = { input: num(u["prompt_tokens"]), output: num(u["completion_tokens"]) };
+        usage = {
+          input: num(u["prompt_tokens"]),
+          output: num(u["completion_tokens"]),
+          cachedInput: openAiCachedInput(u),
+        };
       }
     },
     usage: () => ({ ...usage, responseId: id, responseModel: model }),
@@ -415,6 +425,8 @@ export function openAiStreamTracker(): StreamUsageTracker {
 export function anthropicStreamTracker(): StreamUsageTracker {
   let input: number | null = null;
   let output: number | null = null;
+  let cachedInput: number | null = null;
+  let cacheWrite: number | null = null;
   let id: string | null = null;
   let model: string | null = null;
   return {
@@ -428,13 +440,25 @@ export function anthropicStreamTracker(): StreamUsageTracker {
         if (u && typeof u === "object") {
           input = num(u.input_tokens) ?? input;
           output = num(u.output_tokens) ?? output;
+          cachedInput = cacheCount(u.cache_read_input_tokens) ?? cachedInput;
+          cacheWrite = cacheCount(u.cache_creation_input_tokens) ?? cacheWrite;
         }
       } else if (e.type === "message_delta" && e.usage && typeof e.usage === "object") {
         output = num(e.usage.output_tokens) ?? output;
         input = num(e.usage.input_tokens) ?? input;
+        cachedInput = cacheCount(e.usage.cache_read_input_tokens) ?? cachedInput;
+        cacheWrite = cacheCount(e.usage.cache_creation_input_tokens) ?? cacheWrite;
       }
     },
-    usage: () => ({ input, output, responseId: id, responseModel: model }),
+    // Anthropic's input_tokens leaves the cache out; the observation counts it in.
+    usage: () => ({
+      input: inputWithCache(input, cachedInput, cacheWrite),
+      output,
+      cachedInput,
+      cacheWrite,
+      responseId: id,
+      responseModel: model,
+    }),
   };
 }
 

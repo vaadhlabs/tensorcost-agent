@@ -21,6 +21,10 @@ class Observation(TypedDict, total=False):
     response_at: str  # ISO-8601
     input_tokens: Optional[int]
     output_tokens: Optional[int]
+    # Prompt-cache accounting. Both are parts of ``input_tokens`` (which counts
+    # everything the model read) and are absent when the provider reported none.
+    cached_input_tokens: int
+    cache_write_tokens: int
     cost_usd_cents: Optional[int]  # SDK doesn't compute; backend fills
     # The model the provider's response named. For Azure OpenAI ``model`` is
     # the deployment ("support-bot"); the server prices from this one.
