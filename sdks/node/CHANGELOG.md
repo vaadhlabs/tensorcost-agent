@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.10.0 — unreleased
+## 1.10.0 — 2026-12-18
 
 **Calls that read from the prompt cache are now counted in full.** Anthropic's
 `input_tokens` leaves out the tokens a call read from the cache and the tokens
