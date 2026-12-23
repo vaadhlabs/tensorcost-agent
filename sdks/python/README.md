@@ -274,6 +274,23 @@ from tensorcost import wrap
 bedrock = wrap(boto3.client("bedrock-runtime", region_name="us-east-1"))
 ```
 
+### Your own model servers
+
+If you run a model server yourself (vLLM, Ollama, LM Studio, your own endpoint on your own GPUs), you call it with the `openai` client and a `base_url` of your own. Tell TensorCost so when you wrap that client:
+
+```python
+from openai import OpenAI
+from tensorcost import wrap
+
+local = wrap(OpenAI(base_url="http://10.0.0.12:8000/v1", api_key="not-needed"), self_hosted=True)
+```
+
+Its calls are then recorded under your own GPUs at $0, with their tokens, team and application. Nobody bills a call to your own server. Its cost is the hardware, which your GPU fleet's cost already carries. Without `self_hosted` the same calls are recorded under OpenAI.
+
+Only you can say a server is yours. The SDK doesn't work it out from the address, and it sends nothing about the address: a private host is often a gateway in front of a paid provider, and recording that at $0 would hide real spend. For the same reason `wrap()` raises `MissingConfigError` if you set `self_hosted` on a client that calls a provider's own API (`api.openai.com`, an Azure OpenAI resource, Bedrock, Vertex), or on a client that isn't the `openai` one.
+
+A self-hosted client is observed only. TensorCost's proxy sends nothing to an address that isn't a provider's, so stops, caps and routing don't apply to those calls, whatever `max_layer` says. The SDK warns once if you asked for more.
+
 ## What's sent
 
 Metadata only, never prompt or completion text:

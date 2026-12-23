@@ -104,9 +104,42 @@ function isAzureOpenAI(client: Record<string, unknown>): boolean {
  * line for the same call. Observations and the govern check now say
  * azure_openai; the proxy route is unchanged.
  */
-export function openAiProviderFor(client: unknown): "openai" | "azure_openai" {
+export function openAiProviderFor(client: unknown): "openai" | "azure_openai" | "self_hosted_gpu" {
+  if (client !== null && typeof client === "object" && SELF_HOSTED.has(client)) return "self_hosted_gpu";
   const c = (client && typeof client === "object" ? client : {}) as Record<string, unknown>;
   return isAzureOpenAI(c) ? "azure_openai" : "openai";
+}
+
+/** The clients wrap() was told call a server the customer runs (WrapOptions.selfHosted). */
+const SELF_HOSTED = new WeakSet<object>();
+
+/** Records that `client` calls a server the customer runs; its observations then say self_hosted_gpu. */
+export function markSelfHosted(client: unknown): void {
+  if (client !== null && typeof client === "object") SELF_HOSTED.add(client);
+}
+
+/**
+ * The provider whose own API `url` is, or null. selfHosted is refused on
+ * such a client: these hosts are never a server the customer runs, and a
+ * call to one filed at $0 would hide what the provider bills for it. The
+ * rule runs here, on the customer's machine; the address is not sent.
+ */
+export function providerApiOfUrl(url: string | null): string | null {
+  if (url === null) return null;
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const is = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (is("openai.com")) return "OpenAI";
+  if (is("anthropic.com")) return "Anthropic";
+  if (is("openai.azure.com") || is("cognitiveservices.azure.com") || is("services.ai.azure.com")) return "Azure OpenAI";
+  if (/^bedrock(-runtime)?(-fips)?\.[a-z0-9-]+\.amazonaws\.com$/.test(host)) return "AWS Bedrock";
+  if (host === "aiplatform.googleapis.com" || host.endsWith("-aiplatform.googleapis.com")) return "Google Vertex AI";
+  if (host === "generativelanguage.googleapis.com") return "the Gemini API";
+  return null;
 }
 
 /**

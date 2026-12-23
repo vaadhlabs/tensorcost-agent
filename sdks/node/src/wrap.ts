@@ -15,7 +15,8 @@
 import { MissingConfigError, resolveConfig } from "./config.js";
 import { TensorCostConfigError } from "./config.js";
 import { detectProvider } from "./providers/detect.js";
-import { installAppliedMode } from "./applied.js";
+import { installAppliedMode, markSelfHosted, providerApiOfUrl } from "./applied.js";
+import { clientBaseUrl } from "./billing-account.js";
 import * as openaiProvider from "./providers/openai.js";
 import * as anthropicProvider from "./providers/anthropic.js";
 import * as bedrockProvider from "./providers/bedrock.js";
@@ -62,7 +63,7 @@ function noTenantError(layer: string): MissingConfigError {
 }
 
 export function wrap<T>(client: T, options: WrapOptions = {}): T {
-  const config = resolveConfig(options);
+  let config = resolveConfig(options);
 
   // L0 off — no transport, no provider hooks.
   if (config.maxLayer === "off") {
@@ -70,6 +71,34 @@ export function wrap<T>(client: T, options: WrapOptions = {}): T {
   }
 
   const provider = detectProvider(client);
+
+  if (options.selfHosted === true) {
+    if (provider !== "openai") {
+      throw new TensorCostConfigError(
+        "TensorCost selfHosted is for OpenAI-compatible clients, the kind vLLM, Ollama and " +
+          `LM Studio are called with. This is ${provider === "anthropic" ? "an Anthropic" : provider === "bedrock" ? "a Bedrock" : "a Vertex"} client, ` +
+          "so its calls go to that provider. Remove selfHosted for this client.",
+      );
+    }
+    const api = providerApiOfUrl(clientBaseUrl(client));
+    if (api !== null) {
+      throw new TensorCostConfigError(
+        `TensorCost selfHosted is set on a client that calls ${api}'s own API. That call is billed by ` +
+          `${api}, so recording it as your own hardware at $0 would hide what it costs. Remove ` +
+          "selfHosted for this client, or point the client at your own server.",
+      );
+    }
+    markSelfHosted(client);
+    if (layerRank(config.maxLayer) > layerRank("observe")) {
+      warnOnce(
+        "self-hosted-observe",
+        `tensorcost: selfHosted clients are observed only, so maxLayer '${config.maxLayer}' has no effect ` +
+          "on this client. TensorCost's proxy sends nothing to an address that isn't a provider's, so " +
+          "stops, caps and routing are not applied to calls to your own server.",
+      );
+    }
+    config = { ...config, maxLayer: "observe", appliedMode: false };
+  }
 
   if (
     needsProxyUrl(config.maxLayer) &&

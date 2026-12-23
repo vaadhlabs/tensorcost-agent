@@ -12,7 +12,14 @@ import type { ControlLayer, DataGrant } from "./layer.js";
 
 export type { ControlLayer, DataGrant } from "./layer.js";
 
-export type Provider = "openai" | "azure_openai" | "anthropic" | "bedrock" | "vertex";
+export type Provider =
+  | "openai"
+  | "azure_openai"
+  | "anthropic"
+  | "bedrock"
+  | "vertex"
+  // A server the customer runs, named by wrap()'s selfHosted option.
+  | "self_hosted_gpu";
 
 export type Operation =
   | "chat.completions"
@@ -238,6 +245,26 @@ export interface WrapOptions {
    * Falls back to `TENSORCOST_TEAM_ID`. Must match token-bound team when set.
    */
   teamId?: string;
+  /**
+   * Set this on a client that calls a model server you run yourself (vLLM,
+   * Ollama, LM Studio, your own endpoint on your own GPUs). Its calls are
+   * then recorded under your own GPUs at $0, with their tokens: nobody bills
+   * such a call, and its cost is the hardware, which your GPU fleet's cost
+   * already carries. Without it an OpenAI-compatible client is recorded
+   * under OpenAI whatever it calls.
+   *
+   * Only you can say this. The SDK does not work it out from the address,
+   * and sends nothing about the address: a private host is often a gateway
+   * in front of a paid provider, and filing that at $0 would hide real
+   * spend. For the same reason wrap() refuses the option on a client that
+   * calls a provider's own API, and on a client that isn't
+   * OpenAI-compatible.
+   *
+   * A self-hosted client is observed only. TensorCost's proxy sends nothing
+   * to an address that isn't a provider's, so stops, caps and routing do not
+   * apply to it.
+   */
+  selfHosted?: boolean;
   /**
    * Send hashes of each request's opening so TensorCost can estimate what
    * prompt caching would save (default true). Only the hashes leave the

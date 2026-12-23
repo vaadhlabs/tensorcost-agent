@@ -19,7 +19,8 @@ This module is an internal helper; nothing here is part of the public API.
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from typing import Any, Optional
 
 import httpx
 
@@ -117,6 +118,8 @@ def openai_provider_for(client: Any) -> str:
     """
     if client is None:
         return "openai"
+    if is_self_hosted(client):
+        return "self_hosted_gpu"
     if type(client).__name__ in ("AzureOpenAI", "AsyncAzureOpenAI"):
         return "azure_openai"
     base = getattr(client, "base_url", None)
@@ -128,6 +131,67 @@ def openai_provider_for(client: Any) -> str:
     except Exception:  # pragma: no cover - defensive
         host = url
     return "azure_openai" if any(host.endswith(h) or h in host for h in _AZURE_OPENAI_HOSTS) else "openai"
+
+
+# The clients wrap() was told call a server the customer runs
+# (wrap(self_hosted=True)). Kept by identity, beside the client, so nothing
+# is added to the client's own attributes.
+_SELF_HOSTED_ATTR = "_tensorcost_self_hosted"
+
+
+def mark_self_hosted(client: Any) -> None:
+    """Record that ``client`` calls a server the customer runs; its observations then say self_hosted_gpu."""
+    try:
+        setattr(client, _SELF_HOSTED_ATTR, True)
+    except Exception:  # noqa: BLE001 - a client that takes no attributes is left as it was
+        pass
+
+
+def is_self_hosted(client: Any) -> bool:
+    try:
+        return getattr(client, _SELF_HOSTED_ATTR, False) is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_BEDROCK_HOST = re.compile(r"^bedrock(-runtime)?(-fips)?\.[a-z0-9-]+\.amazonaws\.com$")
+
+
+def provider_api_of_url(url: Optional[str]) -> Optional[str]:
+    """The provider whose own API ``url`` is, or None.
+
+    ``self_hosted`` is refused on such a client: these hosts are never a
+    server the customer runs, and a call to one filed at $0 would hide what
+    the provider bills for it. The rule runs here, on the customer's
+    machine; the address is not sent.
+    """
+    if not url:
+        return None
+    try:
+        from urllib.parse import urlparse
+
+        host = (urlparse(str(url)).hostname or "").lower()
+    except Exception:  # noqa: BLE001
+        return None
+    if not host:
+        return None
+
+    def is_host(domain: str) -> bool:
+        return host == domain or host.endswith("." + domain)
+
+    if is_host("openai.com"):
+        return "OpenAI"
+    if is_host("anthropic.com"):
+        return "Anthropic"
+    if is_host("openai.azure.com") or is_host("cognitiveservices.azure.com") or is_host("services.ai.azure.com"):
+        return "Azure OpenAI"
+    if _BEDROCK_HOST.match(host):
+        return "AWS Bedrock"
+    if host == "aiplatform.googleapis.com" or host.endswith("-aiplatform.googleapis.com"):
+        return "Google Vertex AI"
+    if host == "generativelanguage.googleapis.com":
+        return "the Gemini API"
+    return None
 
 
 def anthropic_provider_auth(client: Any) -> str:

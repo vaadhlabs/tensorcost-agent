@@ -282,6 +282,24 @@ import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 const bedrock = wrap(new BedrockRuntimeClient({ region: "us-east-1" }));
 ```
 
+### Your own model servers
+
+If you run a model server yourself (vLLM, Ollama, LM Studio, your own endpoint on your own GPUs), you call it with the `openai` client and a `baseURL` of your own. Tell TensorCost so when you wrap that client:
+
+```ts
+import OpenAI from "openai";
+
+const local = wrap(new OpenAI({ baseURL: "http://10.0.0.12:8000/v1", apiKey: "not-needed" }), {
+  selfHosted: true,
+});
+```
+
+Its calls are then recorded under your own GPUs at $0, with their tokens, team and application. Nobody bills a call to your own server. Its cost is the hardware, which your GPU fleet's cost already carries. Without `selfHosted` the same calls are recorded under OpenAI.
+
+Only you can say a server is yours. The SDK doesn't work it out from the address, and it sends nothing about the address: a private host is often a gateway in front of a paid provider, and recording that at $0 would hide real spend. For the same reason `wrap()` throws if you set `selfHosted` on a client that calls a provider's own API (`api.openai.com`, an Azure OpenAI resource, Bedrock, Vertex), or on a client that isn't the `openai` one.
+
+A self-hosted client is observed only. TensorCost's proxy sends nothing to an address that isn't a provider's, so stops, caps and routing don't apply to those calls, whatever `maxLayer` says. The SDK warns once if you asked for more.
+
 ### Frameworks
 
 ```ts

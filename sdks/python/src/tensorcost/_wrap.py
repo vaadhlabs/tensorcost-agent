@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from typing import Literal, Optional, TypeVar
 
+from ._applied_mode import mark_self_hosted, provider_api_of_url
 from ._attribution import attach_with_meta
+from ._billing_account import client_base_url
 from ._circuit import CircuitBreaker
 from ._config import MissingConfigError, resolve_config
-from ._layer import PROXY_HEADERS_TIMEOUT_S, ControlLayer, needs_admit, needs_proxy_url
+from ._layer import PROXY_HEADERS_TIMEOUT_S, ControlLayer, layer_rank, needs_admit, needs_proxy_url
 from ._providers import _anthropic, _bedrock, _openai, _vertex
 from ._providers._detect import detect_provider
 from ._retry import RetryConfig
@@ -85,6 +88,7 @@ def wrap(
     spool_dir: Optional[str] = None,
     spool_max_bytes: Optional[int] = None,
     prompt_hashes: bool = True,
+    self_hosted: bool = False,
 ) -> T:
     """Wrap an OpenAI, Anthropic, Bedrock-runtime, or Vertex AI client.
 
@@ -106,6 +110,22 @@ def wrap(
     ``prompt_hashes``: send hashes of each request's opening so TensorCost
     can estimate what prompt caching would save (default True). Only the
     hashes leave the process; False skips the hashing altogether.
+
+    ``self_hosted``: set this on a client that calls a model server you run
+    yourself (vLLM, Ollama, LM Studio, your own endpoint on your own GPUs).
+    Its calls are then recorded under your own GPUs at $0, with their
+    tokens: nobody bills such a call, and its cost is the hardware, which
+    your GPU fleet's cost already carries. Without it an OpenAI-compatible
+    client is recorded under OpenAI whatever it calls.
+
+    Only you can say this. The SDK does not work it out from the address and
+    sends nothing about the address: a private host is often a gateway in
+    front of a paid provider, and filing that at $0 would hide real spend.
+    For the same reason wrap() refuses the option on a client that calls a
+    provider's own API, and on a client that isn't OpenAI-compatible. A
+    self-hosted client is observed only: TensorCost's proxy sends nothing to
+    an address that isn't a provider's, so stops, caps and routing do not
+    apply to it.
     """
     config = resolve_config(
         api_key=api_key,
@@ -142,6 +162,31 @@ def wrap(
         return client
 
     provider = detect_provider(client)
+
+    if self_hosted:
+        if provider != "openai":
+            what = {"anthropic": "an Anthropic", "bedrock": "a Bedrock", "vertex": "a Vertex"}.get(provider, provider)
+            raise MissingConfigError(
+                "TensorCost self_hosted is for OpenAI-compatible clients, the kind vLLM, Ollama and "
+                f"LM Studio are called with. This is {what} client, so its calls go to that provider. "
+                "Remove self_hosted for this client."
+            )
+        api = provider_api_of_url(client_base_url(client))
+        if api is not None:
+            raise MissingConfigError(
+                f"TensorCost self_hosted is set on a client that calls {api}'s own API. That call is "
+                f"billed by {api}, so recording it as your own hardware at $0 would hide what it costs. "
+                "Remove self_hosted for this client, or point the client at your own server."
+            )
+        mark_self_hosted(client)
+        if layer_rank(config.max_layer) > layer_rank("observe"):
+            _warn_once(
+                "self-hosted-observe",
+                f"tensorcost: self_hosted clients are observed only, so max_layer '{config.max_layer}' has "
+                "no effect on this client. TensorCost's proxy sends nothing to an address that isn't a "
+                "provider's, so stops, caps and routing are not applied to calls to your own server.",
+            )
+        config = dataclasses.replace(config, max_layer="observe", applied_mode=False)
 
     if needs_proxy_url(config.max_layer) and provider in ("bedrock", "vertex"):
         raise _steer_route_error(provider, config.max_layer)
