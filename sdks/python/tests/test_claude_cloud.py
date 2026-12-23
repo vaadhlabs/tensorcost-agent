@@ -49,6 +49,10 @@ class AnthropicVertex(Anthropic):
     pass
 
 
+class AnthropicFoundry(Anthropic):
+    pass
+
+
 class AnthropicAWS(Anthropic):
     pass
 
@@ -74,6 +78,10 @@ class AcmeClaude(AnthropicBedrock):
         (AsyncAnthropicBedrock("https://llm.acme.internal"), "bedrock", None),
         (AcmeClaude("https://llm.acme.internal"), "bedrock", None),
         (AnthropicVertex("https://llm.acme.internal", region="europe-west1"), "vertex", None),
+        (AnthropicFoundry("https://contoso.services.ai.azure.com/anthropic/"), "azure_openai", None),
+        (Anthropic("https://contoso.services.ai.azure.com/anthropic"), "azure_openai", None),
+        (AnthropicFoundry("https://llm.acme.internal"), "azure_openai", None),
+        (Anthropic("https://contoso.services.ai.azure.com.evil.example"), "anthropic", None),
         # Claude Platform on AWS is Anthropic's own service.
         (AnthropicAWS("https://aws-external-anthropic.us-east-1.api.aws"), "anthropic", None),
         (Anthropic("https://bedrock-runtime.eu-west-1.amazonaws.com.evil.example"), "anthropic", None),
@@ -185,6 +193,18 @@ def test_the_real_bedrock_client(monkeypatch):
     assert (admits[0]["provider"], admits[0]["model"], admits[0]["regions"]) == ("bedrock", MODEL, ["eu-west-1"])
     assert (observations[0]["provider"], observations[0]["provider_response_id"]) == ("bedrock", "req-real")
     assert (observations[0]["model"], observations[0]["input_tokens"]) == (MODEL, 10)
+
+
+def test_the_real_foundry_client(monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    seen: list = []
+    client = anthropic.AnthropicFoundry(resource="contoso", api_key="test", http_client=_http(anthropic, seen, {}))
+    admits, observations = _govern(monkeypatch, client)
+    client.messages.create(model="support-bot", max_tokens=1, messages=[{"role": "user", "content": "hi"}])
+    assert seen == ["https://contoso.services.ai.azure.com/anthropic/v1/messages"]
+    assert admits[0]["provider"] == "azure_openai" and "regions" not in admits[0]
+    assert (observations[0]["provider"], observations[0]["billing_account"]) == ("azure_openai", "contoso")
+    assert (observations[0]["model"], observations[0]["response_model"]) == ("support-bot", BODY["model"])
 
 
 def test_the_real_vertex_client(monkeypatch):

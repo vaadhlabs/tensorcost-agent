@@ -23,6 +23,7 @@ class Anthropic {
 class AnthropicBedrock extends Anthropic {}
 class AnthropicBedrockMantle extends Anthropic {}
 class AnthropicVertex extends Anthropic {}
+class AnthropicFoundry extends Anthropic {}
 class AnthropicAws extends Anthropic {}
 class AcmeClaude extends AnthropicBedrock {}
 
@@ -44,6 +45,10 @@ describe("claudeProviderFor / claudeRegionOf", () => {
     [new AnthropicBedrock("https://llm.acme.internal", { awsRegion: "eu-west-1" }), "bedrock", null],
     [new AcmeClaude("https://llm.acme.internal"), "bedrock", null],
     [new AnthropicVertex("https://llm.acme.internal", { region: "europe-west1" }), "vertex", null],
+    [new AnthropicFoundry("https://contoso.services.ai.azure.com/anthropic/"), "azure_openai", null],
+    [new Anthropic("https://contoso.services.ai.azure.com/anthropic"), "azure_openai", null],
+    [new AnthropicFoundry("https://llm.acme.internal"), "azure_openai", null],
+    [new Anthropic("https://contoso.services.ai.azure.com.evil.example"), "anthropic", null],
     // Claude Platform on AWS is Anthropic's own service.
     [new AnthropicAws("https://aws-external-anthropic.us-east-1.api.aws"), "anthropic", null],
     [new Anthropic("https://bedrock-runtime.eu-west-1.amazonaws.com.evil.example"), "anthropic", null],
@@ -104,6 +109,18 @@ describe("a govern call", () => {
     const { observation, admit } = await callThrough(new AnthropicVertex("https://europe-west1-aiplatform.googleapis.com/v1", { projectId: null }), {});
     expect(admit).toMatchObject({ provider: "vertex", regions: ["europe-west1"] });
     expect(observation).toMatchObject({ provider: "vertex", billing_account: "acme-prod", provider_response_id: "msg_bdrk_01" });
+  });
+
+  it("on Microsoft Foundry is recorded under the Azure resource, with the model that ran", async () => {
+    const { observation, admit } = await callThrough(new AnthropicFoundry("https://contoso.services.ai.azure.com/anthropic/"), {});
+    expect(admit.provider).toBe("azure_openai");
+    expect(admit).not.toHaveProperty("regions");
+    expect(observation).toMatchObject({
+      provider: "azure_openai",
+      billing_account: "contoso",
+      response_model: "claude-sonnet-4-5-20250929",
+      provider_response_id: "msg_bdrk_01",
+    });
   });
 
   it("on Anthropic's own API is unchanged", async () => {

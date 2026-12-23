@@ -217,7 +217,7 @@ def _wrap_method(
     team_id: Optional[str] = None,
     prompt_hashes: bool = True,
 ) -> Any:
-    # bedrock or vertex for AnthropicBedrock and AnthropicVertex: on
+    # The cloud for AnthropicBedrock, AnthropicVertex and AnthropicFoundry: on
     # observations and the govern check. The proxy request and the
     # on_fallback event keep "anthropic", the shape of the call.
     provider_name = claude_provider_for(client_ref)

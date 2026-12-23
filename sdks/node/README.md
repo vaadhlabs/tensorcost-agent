@@ -271,6 +271,7 @@ export const handler = async (event) => {
 | Anthropic | `@anthropic-ai/sdk` | `observe`, `govern` | Messages |
 | Claude on Bedrock | `@anthropic-ai/bedrock-sdk` | `observe`, `govern` | Messages |
 | Claude on Vertex AI | `@anthropic-ai/vertex-sdk` | `observe`, `govern` | Messages |
+| Claude in Microsoft Foundry | `@anthropic-ai/foundry-sdk` | `observe`, `govern` | Messages. Reported under Azure OpenAI, which is where Azure bills it |
 | AWS Bedrock | `@aws-sdk/client-bedrock-runtime` | `observe` | InvokeModel, Converse |
 | Google Vertex AI | `@google/genai` (`vertexai: true`) | `observe` | generateContent |
 
@@ -313,7 +314,7 @@ const azure = wrap(new AzureOpenAI({ endpoint, apiVersion }), {
 
 At govern, a compliance profile that limits regions (EU data residency, for example) refuses a call whose region it isn't told. An Azure address doesn't name its region, so `region` is how you tell it. Leave it out for a Global or Data Zone deployment, which can run in other regions: the profile then refuses the call. OpenAI's and Anthropic's own APIs name no region either, so a profile like that refuses their calls.
 
-Claude called through `AnthropicBedrock` or `AnthropicVertex` needs no `region`: the SDK reads it from the client's address. A client pointed at your own gateway, or at Vertex's global endpoint, names no region there, so a profile like that refuses its calls.
+Claude called through `AnthropicBedrock` or `AnthropicVertex` needs no `region`: the SDK reads it from the client's address. A client pointed at your own gateway, or at Vertex's global endpoint, names no region there, so a profile like that refuses its calls. It refuses `AnthropicFoundry` calls too, because Claude in Microsoft Foundry runs as a Global or US Data Zone deployment.
 
 ### Frameworks
 

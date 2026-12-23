@@ -6,6 +6,11 @@ spend sat under Anthropic while AWS or Google sent the bill, a budget on
 Bedrock or Vertex never saw it, and a compliance profile that limits regions
 refused it because Anthropic's own API names none.
 
+``AnthropicFoundry`` is Claude in Microsoft Foundry. Azure bills it, against
+the Foundry resource, and LiteLLM and the gateways file it as azure_openai,
+so this does too. It has no region: Claude there is only a Global or US Data
+Zone deployment.
+
 The address decides, then the class name for a client pointed at a gateway
 or a private name. ``AnthropicAWS`` (Claude Platform on AWS) stays
 ``anthropic``: Anthropic runs it, outside Bedrock. Mirrors the Node SDK's
@@ -31,12 +36,17 @@ _VERTEX_HOSTS = (
     # The eu and us multi-regions.
     re.compile(r"aiplatform\.([a-z]+)\.rep\.googleapis\.com"),
 )
+# Contracts azure-openai-host.ts: one resource label before the family.
+_AZURE_HOST = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:openai|cognitiveservices|services\.ai)\.azure\.com"
+)
 _VERTEX_GLOBAL_HOST = "aiplatform.googleapis.com"
 
 _CLASS_PROVIDERS = {
     "AnthropicBedrock": "bedrock",
     "AnthropicBedrockMantle": "bedrock",
     "AnthropicVertex": "vertex",
+    "AnthropicFoundry": "azure_openai",
 }
 
 
@@ -56,13 +66,15 @@ def _first_match(host: str, patterns: "tuple[re.Pattern[str], ...]") -> Optional
 
 
 def claude_provider_for(client: Any) -> str:
-    """``"bedrock"``, ``"vertex"`` or ``"anthropic"``: the provider an
+    """``"bedrock"``, ``"vertex"``, ``"azure_openai"`` or ``"anthropic"``: the provider an
     Anthropic-shaped client calls, on observations and the govern check."""
     host = _host_of(client)
     if _first_match(host, _BEDROCK_HOSTS):
         return "bedrock"
     if host == _VERTEX_GLOBAL_HOST or _first_match(host, _VERTEX_HOSTS):
         return "vertex"
+    if _AZURE_HOST.fullmatch(host):
+        return "azure_openai"
     # The MRO, so a customer's own subclass is still its parent's provider.
     for c in type(client).__mro__:
         name = c.__name__[len("Async"):] if c.__name__.startswith("Async") else c.__name__
@@ -73,7 +85,7 @@ def claude_provider_for(client: Any) -> str:
 
 def claude_region_of(client: Any) -> Optional[str]:
     """The region in the address the client sends to, or None: Vertex's global
-    endpoint runs anywhere, and a gateway's address says nothing. Never the
+    endpoint runs anywhere, an Azure address names none, and a gateway's address says nothing. Never the
     client's own region setting, which an overridden base URL can contradict."""
     host = _host_of(client)
     return _first_match(host, _BEDROCK_HOSTS) or _first_match(host, _VERTEX_HOSTS)

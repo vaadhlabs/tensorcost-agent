@@ -264,6 +264,7 @@ def handler(event, context):
 | Anthropic | `anthropic` | `observe`, `govern` | Messages, streamed or not |
 | Claude on Bedrock | `anthropic` (`AnthropicBedrock`) | `observe`, `govern` | As Anthropic |
 | Claude on Vertex AI | `anthropic` (`AnthropicVertex`) | `observe`, `govern` | As Anthropic |
+| Claude in Microsoft Foundry | `anthropic` (`AnthropicFoundry`) | `observe`, `govern` | As Anthropic. Reported under Azure OpenAI, which is where Azure bills it |
 | AWS Bedrock | `boto3` (`bedrock-runtime`) | `observe` | invoke_model, converse, and their streams |
 | Google Vertex AI | `google-genai` (`vertexai=True`) | `observe` | generate_content, streamed or not |
 
@@ -301,7 +302,7 @@ azure = wrap(AzureOpenAI(azure_endpoint=endpoint, api_version=version), max_laye
 
 At govern, a compliance profile that limits regions (EU data residency, for example) refuses a call whose region it isn't told. An Azure address doesn't name its region, so `region` is how you tell it. Leave it out for a Global or Data Zone deployment, which can run in other regions: the profile then refuses the call. OpenAI's and Anthropic's own APIs name no region either, so a profile like that refuses their calls.
 
-Claude called through `AnthropicBedrock` or `AnthropicVertex` needs no `region`: the SDK reads it from the client's address. A client pointed at your own gateway, or at Vertex's global endpoint, names no region there, so a profile like that refuses its calls.
+Claude called through `AnthropicBedrock` or `AnthropicVertex` needs no `region`: the SDK reads it from the client's address. A client pointed at your own gateway, or at Vertex's global endpoint, names no region there, so a profile like that refuses its calls. It refuses `AnthropicFoundry` calls too, because Claude in Microsoft Foundry runs as a Global or US Data Zone deployment.
 
 ## What's sent
 

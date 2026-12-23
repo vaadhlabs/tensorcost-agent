@@ -8,13 +8,18 @@
  * Vertex never saw it, and a compliance profile that limits regions refused
  * it because Anthropic's own API names none.
  *
+ * AnthropicFoundry (@anthropic-ai/foundry-sdk) is Claude in Microsoft
+ * Foundry. Azure bills it, against the Foundry resource, and LiteLLM and
+ * the gateways file it as azure_openai, so this does too. It has no region:
+ * Claude there is only a Global or US Data Zone deployment.
+ *
  * The address decides, then the class name for a client pointed at a
  * gateway or a private name. AnthropicAws (Claude Platform on AWS) stays
  * "anthropic": Anthropic runs it, outside Bedrock.
  */
 import { clientBaseUrl } from "./billing-account.js";
 
-export type ClaudeProvider = "anthropic" | "bedrock" | "vertex";
+export type ClaudeProvider = "anthropic" | "bedrock" | "vertex" | "azure_openai";
 
 const BEDROCK_HOSTS = [
   /^bedrock-runtime(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$/,
@@ -27,12 +32,15 @@ const VERTEX_HOSTS = [
   // The eu and us multi-regions.
   /^aiplatform\.([a-z]+)\.rep\.googleapis\.com$/,
 ];
+/** Contracts azure-openai-host.ts: one resource label before the family. */
+const AZURE_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:openai|cognitiveservices|services\.ai)\.azure\.com$/;
 const VERTEX_GLOBAL_HOST = "aiplatform.googleapis.com";
 
 const CLASS_PROVIDERS: Readonly<Record<string, ClaudeProvider>> = {
   AnthropicBedrock: "bedrock",
   AnthropicBedrockMantle: "bedrock",
   AnthropicVertex: "vertex",
+  AnthropicFoundry: "azure_openai",
 };
 
 function hostOf(client: unknown): string {
@@ -69,12 +77,13 @@ export function claudeProviderFor(client: unknown): ClaudeProvider {
   const host = hostOf(client);
   if (firstMatch(host, BEDROCK_HOSTS) !== null) return "bedrock";
   if (host === VERTEX_GLOBAL_HOST || firstMatch(host, VERTEX_HOSTS) !== null) return "vertex";
+  if (AZURE_HOST.test(host)) return "azure_openai";
   return providerOfClass(client) ?? "anthropic";
 }
 
 /**
  * The region in the address the client sends to, or null: Vertex's global
- * endpoint runs anywhere, and a gateway's address says nothing. Never the
+ * endpoint runs anywhere, an Azure address names none, and a gateway's address says nothing. Never the
  * client's own region setting, which an overridden base URL can contradict.
  */
 export function claudeRegionOf(client: unknown): string | null {

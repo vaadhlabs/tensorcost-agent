@@ -167,7 +167,7 @@ function wrapMethod(
     perCallParentSpanId?: string;
   },
 ): (...args: any[]) => any {
-  // bedrock or vertex for AnthropicBedrock and AnthropicVertex: on
+  // The cloud for AnthropicBedrock, AnthropicVertex and AnthropicFoundry: on
   // observations and the govern check. The proxy request and lifecycle
   // events keep "anthropic", the shape of the call.
   const providerName = claudeProviderFor(opts.clientRef);

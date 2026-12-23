@@ -17,6 +17,8 @@ After you upgrade, new calls through these clients count toward Bedrock or Verte
 - A client pointed at your own gateway is still reported under Bedrock or Vertex, but its address names no region, so a profile that limits regions refuses it. So is a client on Vertex's global endpoint, which can run anywhere.
 - `AnthropicAws` (Claude Platform on AWS) stays under Anthropic, which runs that service.
 
+**Claude in Microsoft Foundry is reported under Azure OpenAI.** Azure bills `AnthropicFoundry` calls to your Foundry resource, but they were recorded as Anthropic. They now name Azure OpenAI and that resource, which is how gateways such as LiteLLM report them. As with Bedrock and Vertex, move any Anthropic budget, model block or routing rule that covers these calls before you upgrade. Claude in Foundry runs as a Global or US Data Zone deployment, so no region is sent and a compliance profile that limits regions refuses the call.
+
 ## 1.10.0 — 2026-12-18
 
 **Calls that read from the prompt cache are now counted in full.** Anthropic's
