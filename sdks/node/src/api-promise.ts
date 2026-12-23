@@ -112,7 +112,14 @@ export interface StreamUsageTracker {
 
 export interface CallRecorder {
   /** The URL the client sends to (billing account). */
-  url: string | null;
+  readonly url: string | null;
+  /**
+   * The response header holding the call's id, where the provider's own
+   * records don't know the body's: Claude on Bedrock answers with a
+   * msg_bdrk_ id, and AWS bills and logs the call by its request id. The
+   * body's id is then never sent, header or not.
+   */
+  idHeader?: string;
   usageOf(data: unknown): Usage;
   streamTracker(): StreamUsageTracker;
   success(usage: Usage, billingAccount: string | null): void;
@@ -147,7 +154,9 @@ function isAsyncIterable(v: unknown): v is AsyncIterable<unknown> {
 }
 
 function isEventStream(resp: Response): boolean {
-  return (resp.headers.get("content-type") ?? "").includes("text/event-stream");
+  const type = resp.headers.get("content-type") ?? "";
+  // Bedrock streams in AWS's own framing.
+  return type.includes("text/event-stream") || type.includes("application/vnd.amazon.eventstream");
 }
 
 function once(rec: CallRecorder) {
@@ -193,14 +202,16 @@ const UNREAD_STREAM_RECORD_MS = 60_000;
  */
 export function observeApiCall(call: unknown, rec: CallRecorder): unknown {
   const o = once(rec);
+  const identified = (usage: Usage, headers: Headers | null | undefined): Usage =>
+    rec.idHeader === undefined ? usage : { ...usage, responseId: responseId(headers?.get(rec.idHeader)) };
   if (!isApiPromise(call)) {
     return Promise.resolve(call).then(
       async (data) => {
         const billingAccount = await billingAccountOfApiPromise(call, rec.url);
         if (isAsyncIterable(data)) {
-          return tapStream(data, rec.streamTracker(), (u) => o.success(u, billingAccount), o.error);
+          return tapStream(data, rec.streamTracker(), (u) => o.success(identified(u, null), billingAccount), o.error);
         }
-        o.success(rec.usageOf(data), billingAccount);
+        o.success(identified(rec.usageOf(data), null), billingAccount);
         return data;
       },
       (err: unknown) => {
@@ -217,9 +228,9 @@ export function observeApiCall(call: unknown, rec: CallRecorder): unknown {
   const out = call._thenUnwrap((data, props) => {
     const headers = props?.response?.headers;
     if (isAsyncIterable(data)) {
-      return tapStream(data, rec.streamTracker(), (u) => o.success(u, billing(headers)), o.error);
+      return tapStream(data, rec.streamTracker(), (u) => o.success(identified(u, headers), billing(headers)), o.error);
     }
-    o.success(rec.usageOf(data), billing(headers));
+    o.success(identified(rec.usageOf(data), headers), billing(headers));
     return data;
   });
 
@@ -243,19 +254,19 @@ export function observeApiCall(call: unknown, rec: CallRecorder): unknown {
   const recordRaw = (resp: Response) => {
     if (reading || o.done) return;
     if (isEventStream(resp)) {
-      if (rawWanted) o.success(NO_USAGE, billing(resp.headers));
+      if (rawWanted) o.success(identified(NO_USAGE, resp.headers), billing(resp.headers));
       return;
     }
     let copy: Response;
     try {
       copy = resp.clone();
     } catch {
-      o.success(NO_USAGE, billing(resp.headers));
+      o.success(identified(NO_USAGE, resp.headers), billing(resp.headers));
       return;
     }
     copy.json().then(
-      (d: unknown) => o.success(rec.usageOf(d), billing(resp.headers)),
-      () => o.success(NO_USAGE, billing(resp.headers)),
+      (d: unknown) => o.success(identified(rec.usageOf(d), resp.headers), billing(resp.headers)),
+      () => o.success(identified(NO_USAGE, resp.headers), billing(resp.headers)),
     );
   };
 
@@ -274,7 +285,7 @@ export function observeApiCall(call: unknown, rec: CallRecorder): unknown {
     if (reading || o.done) return;
     if (isEventStream(resp)) {
       const t = setTimeout(() => {
-        if (!reading) o.success(NO_USAGE, billing(resp.headers));
+        if (!reading) o.success(identified(NO_USAGE, resp.headers), billing(resp.headers));
       }, UNREAD_STREAM_RECORD_MS);
       (t as { unref?: () => void }).unref?.();
       o.timer = t;

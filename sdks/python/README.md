@@ -262,10 +262,12 @@ def handler(event, context):
 | OpenAI | `openai` 1.x | `observe` to `route` | Chat, completions, embeddings, responses, streamed or not |
 | Azure OpenAI | `openai` (`AzureOpenAI`) | `observe` to `route` | As OpenAI |
 | Anthropic | `anthropic` | `observe`, `govern` | Messages, streamed or not |
+| Claude on Bedrock | `anthropic` (`AnthropicBedrock`) | `observe`, `govern` | As Anthropic |
+| Claude on Vertex AI | `anthropic` (`AnthropicVertex`) | `observe`, `govern` | As Anthropic |
 | AWS Bedrock | `boto3` (`bedrock-runtime`) | `observe` | invoke_model, converse, and their streams |
 | Google Vertex AI | `google-genai` (`vertexai=True`) | `observe` | generate_content, streamed or not |
 
-Bedrock and Vertex sign requests inside their own SDKs, so they can't go through the proxy: `steer` and `route` raise `MissingConfigError`, and `govern` is accepted but not enforced yet (the SDK warns once). Anthropic at `steer` or `route` runs at `govern`.
+Bedrock and Vertex sign requests inside their own SDKs, so they can't go through the proxy: `steer` and `route` raise `MissingConfigError`, and `govern` is accepted but not enforced yet (the SDK warns once). Anthropic at `steer` or `route` runs at `govern`. That includes Claude on Bedrock or Vertex through Anthropic's own clients, which is checked at `govern` and recorded under Bedrock or Vertex.
 
 ```python
 import boto3
@@ -298,6 +300,8 @@ azure = wrap(AzureOpenAI(azure_endpoint=endpoint, api_version=version), max_laye
 ```
 
 At govern, a compliance profile that limits regions (EU data residency, for example) refuses a call whose region it isn't told. An Azure address doesn't name its region, so `region` is how you tell it. Leave it out for a Global or Data Zone deployment, which can run in other regions: the profile then refuses the call. OpenAI's and Anthropic's own APIs name no region either, so a profile like that refuses their calls.
+
+Claude called through `AnthropicBedrock` or `AnthropicVertex` needs no `region`: the SDK reads it from the client's address. A client pointed at your own gateway, or at Vertex's global endpoint, names no region there, so a profile like that refuses its calls.
 
 ## What's sent
 

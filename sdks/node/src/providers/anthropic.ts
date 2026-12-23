@@ -47,8 +47,8 @@ import { SDK_VERSION } from "../version.js";
 import {
   billingAccountField,
   billingAccountOfError,
-  clientBaseUrl,
 } from "../billing-account.js";
+import { claudeBillingUrl, claudeProviderFor, claudeRegionOf } from "../claude-host.js";
 import {
   TensorCostAPIPromise,
   anthropicStreamTracker,
@@ -167,6 +167,12 @@ function wrapMethod(
     perCallParentSpanId?: string;
   },
 ): (...args: any[]) => any {
+  // bedrock or vertex for AnthropicBedrock and AnthropicVertex: on
+  // observations and the govern check. The proxy request and lifecycle
+  // events keep "anthropic", the shape of the call.
+  const providerName = claudeProviderFor(opts.clientRef);
+  const region = claudeRegionOf(opts.clientRef);
+
   // Not async: create() hands back an APIPromise, as the OpenAI wrapper
   // does (see api-promise.ts). @anthropic-ai/sdk's own messages.stream()
   // calls create(...).withResponse(), so through 1.7.0 it failed outright
@@ -217,7 +223,7 @@ function wrapMethod(
       decisionMeta?: Record<string, string>;
     }): Observation => ({
       sdk_version: SDK_VERSION,
-      provider: "anthropic",
+      provider: providerName,
       model: String(model),
       operation: "messages",
       request_at: requestAt,
@@ -269,7 +275,6 @@ function wrapMethod(
     };
 
     const callProvider = (decisionMeta?: Record<string, string>): unknown => {
-      const url = clientBaseUrl(opts.clientRef);
       let call: unknown;
       try {
         call = bound.apply(self, args);
@@ -278,7 +283,10 @@ function wrapMethod(
       }
       overhead.pauseForAwait();
       return observeApiCall(call, {
-        url,
+        get url() {
+          return claudeBillingUrl(opts.clientRef);
+        },
+        ...(providerName === "bedrock" ? { idHeader: "x-amzn-requestid" } : {}),
         usageOf: extractUsage,
         streamTracker: anthropicStreamTracker,
         success: (usage, billingAccount) => {
@@ -291,7 +299,7 @@ function wrapMethod(
             observation({
               status: "error",
               error: err,
-              billingAccount: billingAccountOfError(err, url),
+              billingAccount: billingAccountOfError(err, claudeBillingUrl(opts.clientRef)),
               decisionMeta,
             }),
           );
@@ -351,7 +359,8 @@ function wrapMethod(
               bearerToken,
               maxLayer: effectiveLayer,
               metadata: {
-                provider: "anthropic",
+                provider: providerName,
+                ...(region !== null ? { regions: [region] } : {}),
                 model: String(model),
                 operation: "messages",
                 correlation_id: correlationId,

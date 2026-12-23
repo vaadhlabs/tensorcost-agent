@@ -205,16 +205,27 @@ def client_base_url(client: Any) -> Optional[str]:
         return None
 
 
-def account_of_http_call(client: Any, cap: Capture, exc: Optional[BaseException] = None) -> Optional[str]:
+def account_of_http_call(
+    client: Any, cap: Capture, exc: Optional[BaseException] = None, url: Optional[str] = None
+) -> Optional[str]:
     """The billing account of a call an Anthropic / OpenAI client made: from
-    the URL (Azure), the headers the hook saw, or on an APIStatusError its
-    ``response.headers``."""
+    the URL (Azure, Vertex), the headers the hook saw, or on an APIStatusError
+    its ``response.headers``. ``url`` when the client's base URL doesn't name
+    the account itself (Claude on Vertex)."""
     try:
-        url = client_base_url(client)
+        url = url or client_base_url(client)
         headers = cap.headers
         if headers is None and exc is not None:
             headers = getattr(getattr(exc, "response", None), "headers", None)
         return billing_account_of_call(url, headers)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def response_header(cap: Capture, name: str) -> Optional[str]:
+    """A header of the response the call ended on, or None."""
+    try:
+        return _header(cap.headers, name)
     except Exception:  # noqa: BLE001
         return None
 

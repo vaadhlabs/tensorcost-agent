@@ -64,6 +64,7 @@ from .._applied_mode import (
     anthropic_provider_base_url,
 )
 from .._circuit import CircuitBreaker
+from .._claude_host import claude_billing_url, claude_provider_for, claude_region_of
 from .._layer import (
     ADMIT_TIMEOUT_S,
     PROXY_HEADERS_TIMEOUT_S,
@@ -141,10 +142,11 @@ def _post_obs(
     response_model: Optional[str] = None,
     cache: tuple[int | None, int | None] = (None, None),
     prompt_prefix_hashes: Optional[list] = None,
+    provider: str = "anthropic",
 ) -> None:
     obs: dict = {
         "sdk_version": _SDK_VERSION,
-        "provider": "anthropic",
+        "provider": provider,
         "model": model,
         "operation": "messages",
         "request_at": request_at,
@@ -215,6 +217,12 @@ def _wrap_method(
     team_id: Optional[str] = None,
     prompt_hashes: bool = True,
 ) -> Any:
+    # bedrock or vertex for AnthropicBedrock and AnthropicVertex: on
+    # observations and the govern check. The proxy request and the
+    # on_fallback event keep "anthropic", the shape of the call.
+    provider_name = claude_provider_for(client_ref)
+    region = claude_region_of(client_ref)
+
     @functools.wraps(bound_method)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         eff_agent_id = resolve_scope_field(client_ref, "agent_id", agent_id)
@@ -275,10 +283,11 @@ def _wrap_method(
                     bearer_token=bearer_token,
                     max_layer=effective_layer,
                     metadata={
-                        "provider": "anthropic",
+                        "provider": provider_name,
                         "model": str(model),
                         "operation": "messages",
                         "correlation_id": correlation_id,
+                        **({"regions": [region]} if region else {}),
                         **({"environment": environment} if environment else {}),
                         **({"connection_id": connection_id} if connection_id else {}),
                         **({"agent_id": eff_agent_id} if eff_agent_id else {}),
@@ -311,7 +320,7 @@ def _wrap_method(
                 )
             report_would_refuse(
                 on_lifecycle_event, outcome.would_refuse,
-                provider="anthropic", model=str(model), operation="messages",
+                provider=provider_name, model=str(model), operation="messages",
             )
 
         hashed: list = []
@@ -350,21 +359,33 @@ def _wrap_method(
                 response_model=served_model,
                 cache=cache,
                 prompt_prefix_hashes=request_hashes() if error is None else None,
+                provider=provider_name,
             )
 
         def call_provider() -> Any:
             _cap = _ba.Capture()
+
+            def account(exc: Optional[BaseException] = None) -> Optional[str]:
+                return _ba.account_of_http_call(client_ref, _cap, exc, claude_billing_url(client_ref))
+
+            def call_id(body_id: Optional[str]) -> Optional[str]:
+                # AWS bills and logs a Bedrock call by its request id, and
+                # knows nothing of the msg_bdrk_ id in the body.
+                if provider_name != "bedrock":
+                    return body_id
+                return _ba.response_header(_cap, "x-amzn-requestid")
+
             try:
                 with _ba.capturing(_cap):
                     response = bound_method(*args, **kwargs)
             except Exception as exc:
-                post(None, None, exc, _ba.account_of_http_call(client_ref, _cap, exc))
+                post(None, None, exc, account(exc))
                 raise
-            billing_account = _ba.account_of_http_call(client_ref, _cap)
+            billing_account = account()
             if kwargs.get("stream") is True and can_observe_stream(response):
                 return observe_stream(
                     response, anthropic_event_usage, anthropic_event_id,
-                    lambda i, o, err, rid, m, c: post(i, o, err, billing_account, rid, m, c),
+                    lambda i, o, err, rid, m, c: post(i, o, err, billing_account, call_id(rid), m, c),
                     anthropic_event_model, anthropic_event_cache, True,
                 )
             parsed = parsed_for_usage(response)
@@ -372,7 +393,7 @@ def _wrap_method(
             cache = _extract_cache(parsed)
             post(
                 with_cache_in_input(input_tokens, cache), output_tokens, None, billing_account,
-                response_id_of(parsed), response_model_of(parsed), cache,
+                call_id(response_id_of(parsed)), response_model_of(parsed), cache,
             )
             return response
 

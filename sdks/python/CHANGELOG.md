@@ -11,6 +11,15 @@ It needs a TensorCost that accepts the new provider on an SDK row. An older one 
 
 **An Azure OpenAI client can say which region it runs in.** Pass `wrap(client, region="swedencentral")`. At govern, a workspace whose compliance profile limits regions refuses a call when it isn't told the region, and an Azure address doesn't name one, so until now it refused every Azure call. Leave it out for a Global or Data Zone deployment, which can run in other regions. It needs a TensorCost that reads the region; an older one goes on refusing. OpenAI's and Anthropic's own APIs name no region, so a profile like that still refuses them.
 
+**Claude on Bedrock and on Vertex AI is reported under Bedrock and Vertex.** `AnthropicBedrock` and `AnthropicVertex` clients look like the plain Anthropic client, so their calls were recorded as Anthropic while AWS or Google sent the bill. Observations and the govern check now name the provider that bills the call. At govern, the check also carries the region in the client's address, so a compliance profile that limits regions can allow the call.
+
+After you upgrade, new calls through these clients count toward Bedrock or Vertex budgets and stop counting toward Anthropic ones. Move any Anthropic budget, model block or routing rule you set up for them before you upgrade. Calls already recorded stay under Anthropic.
+
+- A Bedrock call is recorded under AWS's request id, the one on your AWS bill and invocation logs, instead of the `msg_bdrk_` id in the response body.
+- A Vertex call names the Google Cloud project it was billed to. A Bedrock call made this way doesn't name its AWS account, because the client doesn't know it.
+- A client pointed at your own gateway is still reported under Bedrock or Vertex, but its address names no region, so a profile that limits regions refuses it. So is a client on Vertex's global endpoint, which can run anywhere.
+- `AnthropicAWS` (Claude Platform on AWS) stays under Anthropic, which runs that service.
+
 ## 1.10.0 — 2026-12-18
 
 **Calls that read from the prompt cache are now counted in full.** Anthropic's
