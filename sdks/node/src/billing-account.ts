@@ -68,7 +68,7 @@ function billingAccountOfCallUnsafe(url: string, headers: HeaderBag | null | und
   ) {
     return normalizeBillingAccount(host.split(".")[0]);
   }
-  if (host === "aiplatform.googleapis.com" || host.endsWith("-aiplatform.googleapis.com")) {
+  if (/^(?:(?:[a-z0-9-]+-)?aiplatform|aiplatform\.[a-z]+\.rep)\.googleapis\.com$/.test(host)) {
     const m = /\/projects\/([^/]+)\//.exec(u.pathname);
     return m ? normalizeBillingAccount(decodeURIComponent(m[1]!)) : null;
   }

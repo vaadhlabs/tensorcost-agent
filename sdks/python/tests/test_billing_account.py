@@ -99,6 +99,7 @@ def test_rules_match_the_backend_contract():
         )
         == "my-proj"
     )
+    assert ba.billing_account_of_call("https://aiplatform.eu.rep.googleapis.com/v1/projects/p-eu/locations/eu/x", None) == "p-eu"
     # A host we don't know names nothing, even with the header.
     assert ba.billing_account_of_call("https://gateway.corp/v1", h({"openai-organization": "org-o"})) is None
     assert ba.billing_account_of_call("not a url", None) is None

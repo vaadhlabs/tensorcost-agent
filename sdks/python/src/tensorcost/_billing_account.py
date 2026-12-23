@@ -70,6 +70,8 @@ def _is_host(host: str, domain: str) -> bool:
     return host == domain or host.endswith("." + domain)
 
 
+# A region's host, the global one, and the eu and us multi-regions'.
+_VERTEX_HOST = re.compile(r"(?:(?:[a-z0-9-]+-)?aiplatform|aiplatform\.[a-z]+\.rep)\.googleapis\.com")
 _VERTEX_PROJECT = re.compile(r"/projects/([^/]+)/")
 
 
@@ -94,7 +96,7 @@ def billing_account_of_call(url: Optional[str], headers: Any) -> Optional[str]:
             or host.endswith(".services.ai.azure.com")
         ):
             return normalize_billing_account(host.split(".")[0])
-        if host == "aiplatform.googleapis.com" or host.endswith("-aiplatform.googleapis.com"):
+        if _VERTEX_HOST.fullmatch(host):
             m = _VERTEX_PROJECT.search(parts.path)
             return normalize_billing_account(unquote(m.group(1))) if m else None
         return None

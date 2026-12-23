@@ -81,6 +81,7 @@ describe("billingAccountOfCall (same rules as @tensorcost/contracts)", () => {
     expect(billingAccountOfCall("https://aiplatform.googleapis.com/v1/projects/p-global/locations/global/x", null)).toBe(
       "p-global",
     );
+    expect(billingAccountOfCall("https://aiplatform.eu.rep.googleapis.com/v1/projects/p-eu/locations/eu/x", null)).toBe("p-eu");
   });
 
   it("names nothing for a host it doesn't know, or a bad value", () => {

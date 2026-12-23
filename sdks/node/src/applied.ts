@@ -150,7 +150,7 @@ export function providerApiOfUrl(url: string | null): string | null {
   if (is("anthropic.com")) return "Anthropic";
   if (is("openai.azure.com") || is("cognitiveservices.azure.com") || is("services.ai.azure.com")) return "Azure OpenAI";
   if (/^bedrock(-runtime)?(-fips)?\.[a-z0-9-]+\.amazonaws\.com$/.test(host)) return "AWS Bedrock";
-  if (host === "aiplatform.googleapis.com" || host.endsWith("-aiplatform.googleapis.com")) return "Google Vertex AI";
+  if (/^(?:(?:[a-z0-9-]+-)?aiplatform|aiplatform\.[a-z]+\.rep)\.googleapis\.com$/.test(host)) return "Google Vertex AI";
   if (host === "generativelanguage.googleapis.com") return "the Gemini API";
   for (const [domain, vendor] of PAID_VENDOR_HOSTS) {
     if (is(domain)) return vendor;

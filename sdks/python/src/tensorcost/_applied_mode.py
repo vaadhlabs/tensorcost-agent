@@ -160,6 +160,7 @@ def is_self_hosted(client: Any) -> bool:
         return False
 
 
+_VERTEX_HOST = re.compile(r"(?:(?:[a-z0-9-]+-)?aiplatform|aiplatform\.[a-z]+\.rep)\.googleapis\.com")
 _BEDROCK_HOST = re.compile(r"^bedrock(-runtime)?(-fips)?\.[a-z0-9-]+\.amazonaws\.com$")
 
 
@@ -193,7 +194,7 @@ def provider_api_of_url(url: Optional[str]) -> Optional[str]:
         return "Azure OpenAI"
     if _BEDROCK_HOST.match(host):
         return "AWS Bedrock"
-    if host == "aiplatform.googleapis.com" or host.endswith("-aiplatform.googleapis.com"):
+    if _VERTEX_HOST.fullmatch(host):
         return "Google Vertex AI"
     if host == "generativelanguage.googleapis.com":
         return "the Gemini API"
