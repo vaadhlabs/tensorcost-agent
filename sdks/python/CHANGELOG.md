@@ -3,7 +3,7 @@
 All notable changes to the `tensorcost` Python SDK are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.11.0 — 2026-12-23
 
 **A client that calls your own model server can say so.** `wrap(client, self_hosted=True)` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` raises `MissingConfigError` if the option is set on a client that calls a provider's own API or another paid vendor's (Groq, Together, OpenRouter and the like), or on a client that isn't the `openai` one. A self-hosted client is observed only.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — 2026-12-23
 
 **A client that calls your own model server can say so.** `wrap(client, { selfHosted: true })` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` throws if the option is set on a client that calls a provider's own API or another paid vendor's (Groq, Together, OpenRouter and the like), or on a client that isn't the `openai` one. A self-hosted client is observed only.
 
