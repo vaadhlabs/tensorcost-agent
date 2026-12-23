@@ -104,7 +104,8 @@ def test_relayed_401_is_openai_authentication_error(api):
 
 
 def test_proxy_503_falls_back_to_api_openai_com_with_the_provider_key(api):
-    api["proxy"] = lambda: httpx.Response(503, text="<html>503</html>")
+    # Only a 503 TensorCost marks as its own proves the call was never forwarded.
+    api["proxy"] = lambda: httpx.Response(503, text="<html>503</html>", headers={"x-tc-error-origin": "gateway"})
     r = _chat(_openai(api))
     assert r.choices[0].message.content == "hi"
     direct = [(u, a) for u, a in api["calls"] if u.startswith("https://api.openai.com")]
