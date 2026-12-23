@@ -139,12 +139,18 @@ def openai_provider_for(client: Any) -> str:
 _SELF_HOSTED_ATTR = "_tensorcost_self_hosted"
 
 
-def mark_self_hosted(client: Any) -> None:
-    """Record that ``client`` calls a server the customer runs; its observations then say self_hosted_gpu."""
+def mark_self_hosted(client: Any) -> bool:
+    """Record that ``client`` calls a server the customer runs; its observations then say self_hosted_gpu.
+
+    False when the client takes no new attribute, so nothing was recorded:
+    wrap() then refuses, since the calls would go on being reported as openai
+    while the customer believes otherwise.
+    """
     try:
         setattr(client, _SELF_HOSTED_ATTR, True)
-    except Exception:  # noqa: BLE001 - a client that takes no attributes is left as it was
-        pass
+    except Exception:  # noqa: BLE001
+        return False
+    return is_self_hosted(client)
 
 
 def is_self_hosted(client: Any) -> bool:
@@ -191,7 +197,35 @@ def provider_api_of_url(url: Optional[str]) -> Optional[str]:
         return "Google Vertex AI"
     if host == "generativelanguage.googleapis.com":
         return "the Gemini API"
+    for domain, vendor in _PAID_VENDOR_HOSTS:
+        if is_host(domain):
+            return vendor
     return None
+
+
+# Other inference vendors' own hosts. Each bills the call under the
+# customer's account with it, so a client that calls one is not calling the
+# customer's own server. The same domains TensorCost treats as a third
+# party's (contracts THIRD_PARTY_INFERENCE_HOSTS); keep the two in step.
+_PAID_VENDOR_HOSTS = (
+    ("groq.com", "Groq"),
+    ("together.xyz", "Together AI"),
+    ("together.ai", "Together AI"),
+    ("fireworks.ai", "Fireworks AI"),
+    ("replicate.com", "Replicate"),
+    ("deepinfra.com", "DeepInfra"),
+    ("perplexity.ai", "Perplexity"),
+    ("mistral.ai", "Mistral"),
+    ("openrouter.ai", "OpenRouter"),
+    ("anyscale.com", "Anyscale"),
+    ("cohere.com", "Cohere"),
+    ("cohere.ai", "Cohere"),
+    ("x.ai", "xAI"),
+    ("deepseek.com", "DeepSeek"),
+    ("cerebras.ai", "Cerebras"),
+    ("sambanova.ai", "SambaNova"),
+    ("ai21.com", "AI21"),
+)
 
 
 def anthropic_provider_auth(client: Any) -> str:

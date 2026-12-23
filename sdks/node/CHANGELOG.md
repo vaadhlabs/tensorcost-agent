@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**A client that calls your own model server can say so.** `wrap(client, { selfHosted: true })` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` throws if the option is set on a client that calls a provider's own API, or on a client that isn't the `openai` one. A self-hosted client is observed only.
+**A client that calls your own model server can say so.** `wrap(client, { selfHosted: true })` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` throws if the option is set on a client that calls a provider's own API or another paid vendor's (Groq, Together, OpenRouter and the like), or on a client that isn't the `openai` one. A self-hosted client is observed only.
 
 It needs a TensorCost that accepts the new provider on an SDK row. An older one refuses the row, and the call itself is not affected.
 

@@ -61,6 +61,21 @@ def test_without_the_option_the_same_client_is_still_openai(openai_client, recor
         "https://bedrock-runtime.us-east-1.amazonaws.com",
         "https://us-central1-aiplatform.googleapis.com/v1",
         "https://generativelanguage.googleapis.com/v1beta/openai",
+        # Other paid vendors with an OpenAI-compatible API (review, Dec 22:
+        # these were accepted, and their billed calls recorded at $0).
+        "https://api.groq.com/openai/v1",
+        "https://api.together.xyz/v1",
+        "https://api.fireworks.ai/inference/v1",
+        "https://openrouter.ai/api/v1",
+        "https://api.mistral.ai/v1",
+        "https://api.deepinfra.com/v1/openai",
+        "https://api.perplexity.ai",
+        "https://api.x.ai/v1",
+        "https://api.deepseek.com",
+        "https://api.cerebras.ai/v1",
+        "https://api.sambanova.ai/v1",
+        "https://api.ai21.com/studio/v1",
+        "https://api.cohere.ai/compatibility/v1",
     ],
 )
 def test_it_is_refused_on_a_client_that_calls_a_providers_own_api(openai_client, url):
@@ -100,3 +115,26 @@ def test_provider_api_of_url():
     assert provider_api_of_url("https://openai.com.evil.example/v1") is None
     assert provider_api_of_url(None) is None
     assert provider_api_of_url("not a url") is None
+
+
+def test_it_names_the_vendor_and_still_takes_a_host_that_only_looks_like_one(openai_client):
+    openai_client.base_url = "https://api.groq.com/openai/v1"
+    with pytest.raises(MissingConfigError, match="Groq"):
+        wrap(openai_client, self_hosted=True, **BASE)
+    assert provider_api_of_url("https://notgroq.com.internal.example/v1") is None
+    assert provider_api_of_url("https://max.ai/v1") is None
+
+
+def test_a_client_that_takes_no_attribute_is_refused_not_silently_left_as_openai():
+    class Frozen:
+        __slots__ = ("chat", "completions", "base_url")
+
+        def __init__(self):
+            from unittest.mock import MagicMock
+
+            self.chat = MagicMock()
+            self.completions = MagicMock()
+            self.base_url = "http://10.0.0.12:8000/v1"
+
+    with pytest.raises(MissingConfigError, match="could not be recorded"):
+        wrap(Frozen(), self_hosted=True, **BASE)

@@ -139,8 +139,37 @@ export function providerApiOfUrl(url: string | null): string | null {
   if (/^bedrock(-runtime)?(-fips)?\.[a-z0-9-]+\.amazonaws\.com$/.test(host)) return "AWS Bedrock";
   if (host === "aiplatform.googleapis.com" || host.endsWith("-aiplatform.googleapis.com")) return "Google Vertex AI";
   if (host === "generativelanguage.googleapis.com") return "the Gemini API";
+  for (const [domain, vendor] of PAID_VENDOR_HOSTS) {
+    if (is(domain)) return vendor;
+  }
   return null;
 }
+
+/**
+ * Other inference vendors' own hosts. Each bills the call under the
+ * customer's account with it, so a client that calls one is not calling the
+ * customer's own server. The same domains TensorCost treats as a third
+ * party's (contracts THIRD_PARTY_INFERENCE_HOSTS); keep the two in step.
+ */
+const PAID_VENDOR_HOSTS: ReadonlyArray<readonly [string, string]> = [
+  ["groq.com", "Groq"],
+  ["together.xyz", "Together AI"],
+  ["together.ai", "Together AI"],
+  ["fireworks.ai", "Fireworks AI"],
+  ["replicate.com", "Replicate"],
+  ["deepinfra.com", "DeepInfra"],
+  ["perplexity.ai", "Perplexity"],
+  ["mistral.ai", "Mistral"],
+  ["openrouter.ai", "OpenRouter"],
+  ["anyscale.com", "Anyscale"],
+  ["cohere.com", "Cohere"],
+  ["cohere.ai", "Cohere"],
+  ["x.ai", "xAI"],
+  ["deepseek.com", "DeepSeek"],
+  ["cerebras.ai", "Cerebras"],
+  ["sambanova.ai", "SambaNova"],
+  ["ai21.com", "AI21"],
+];
 
 /**
  * Azure OpenAI uses an `api-key` header rather than `Authorization: Bearer`.

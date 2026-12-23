@@ -96,9 +96,31 @@ describe("wrap() selfHosted", () => {
     "https://bedrock-runtime.us-east-1.amazonaws.com",
     "https://us-central1-aiplatform.googleapis.com/v1",
     "https://generativelanguage.googleapis.com/v1beta/openai",
+    // Other paid vendors with an OpenAI-compatible API (review, Dec 22: these
+    // were accepted, and their billed calls recorded at $0).
+    "https://api.groq.com/openai/v1",
+    "https://api.together.xyz/v1",
+    "https://api.fireworks.ai/inference/v1",
+    "https://openrouter.ai/api/v1",
+    "https://api.mistral.ai/v1",
+    "https://api.deepinfra.com/v1/openai",
+    "https://api.perplexity.ai",
+    "https://api.x.ai/v1",
+    "https://api.deepseek.com",
+    "https://api.cerebras.ai/v1",
+    "https://api.sambanova.ai/v1",
+    "https://api.ai21.com/studio/v1",
+    "https://api.cohere.ai/compatibility/v1",
   ])("is refused on a client that calls a provider's own API: %s", (baseURL) => {
     expect(() => wrap(openAiClient(baseURL), { ...base, selfHosted: true })).toThrow(TensorCostConfigError);
     expect(() => wrap(openAiClient(baseURL), { ...base, selfHosted: true })).toThrow(/selfHosted/);
+  });
+
+  it("names the vendor it refused, and still takes a host that only looks like one", () => {
+    expect(() => wrap(openAiClient("https://api.groq.com/openai/v1"), { ...base, selfHosted: true })).toThrow(/Groq/);
+    // A label boundary, never a substring.
+    const mine = openAiClient("https://notgroq.com.internal.example/v1");
+    expect(() => wrap(mine, { ...base, selfHosted: true })).not.toThrow();
   });
 
   it("is refused on a client that isn't OpenAI-compatible", () => {

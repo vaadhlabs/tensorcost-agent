@@ -178,7 +178,12 @@ def wrap(
                 f"billed by {api}, so recording it as your own hardware at $0 would hide what it costs. "
                 "Remove self_hosted for this client, or point the client at your own server."
             )
-        mark_self_hosted(client)
+        if not mark_self_hosted(client):
+            raise MissingConfigError(
+                "TensorCost self_hosted could not be recorded on this client: it takes no new "
+                "attribute, so its calls would still be reported as OpenAI's. Wrap a plain "
+                "openai.OpenAI client, or remove self_hosted."
+            )
         if layer_rank(config.max_layer) > layer_rank("observe"):
             _warn_once(
                 "self-hosted-observe",
