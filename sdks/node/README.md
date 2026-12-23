@@ -300,6 +300,17 @@ Only you can say a server is yours. The SDK doesn't work it out from the address
 
 A self-hosted client is observed only. TensorCost's proxy sends nothing to an address that isn't a provider's, so stops, caps and routing don't apply to those calls, whatever `maxLayer` says. The SDK warns once if you asked for more.
 
+### An Azure client under a profile that limits regions
+
+```ts
+const azure = wrap(new AzureOpenAI({ endpoint, apiVersion }), {
+  maxLayer: "govern",
+  region: "swedencentral",
+});
+```
+
+At govern, a compliance profile that limits regions (EU data residency, for example) refuses a call whose region it isn't told. An Azure address doesn't name its region, so `region` is how you tell it. Leave it out for a Global or Data Zone deployment, which can run in other regions: the profile then refuses the call. OpenAI's and Anthropic's own APIs name no region either, so a profile like that refuses their calls.
+
 ### Frameworks
 
 ```ts

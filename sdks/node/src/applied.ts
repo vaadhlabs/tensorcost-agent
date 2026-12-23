@@ -110,6 +110,19 @@ export function openAiProviderFor(client: unknown): "openai" | "azure_openai" | 
   return isAzureOpenAI(c) ? "azure_openai" : "openai";
 }
 
+/** The region wrap()'s `region` option gave each Azure client. */
+const REGION = new WeakMap<object, string>();
+
+/** Records where an AzureOpenAI client's deployments run. */
+export function markRegion(client: unknown, region: string): void {
+  if (client !== null && typeof client === "object") REGION.set(client, region);
+}
+
+/** The region wrap() was given for this client, or null. */
+export function regionOf(client: unknown): string | null {
+  return client !== null && typeof client === "object" ? (REGION.get(client) ?? null) : null;
+}
+
 /** The clients wrap() was told call a server the customer runs (WrapOptions.selfHosted). */
 const SELF_HOSTED = new WeakSet<object>();
 

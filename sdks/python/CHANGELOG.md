@@ -9,6 +9,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 It needs a TensorCost that accepts the new provider on an SDK row. An older one refuses the row, and the call itself is not affected.
 
+**An Azure OpenAI client can say which region it runs in.** Pass `wrap(client, region="swedencentral")`. At govern, a workspace whose compliance profile limits regions refuses a call when it isn't told the region, and an Azure address doesn't name one, so until now it refused every Azure call. Leave it out for a Global or Data Zone deployment, which can run in other regions. It needs a TensorCost that reads the region; an older one goes on refusing. OpenAI's and Anthropic's own APIs name no region, so a profile like that still refuses them.
+
 ## 1.10.0 — 2026-12-18
 
 **Calls that read from the prompt cache are now counted in full.** Anthropic's

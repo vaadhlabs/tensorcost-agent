@@ -6,7 +6,7 @@ import dataclasses
 import logging
 from typing import Literal, Optional, TypeVar
 
-from ._applied_mode import mark_self_hosted, provider_api_of_url
+from ._applied_mode import mark_self_hosted, openai_provider_for, provider_api_of_url
 from ._attribution import attach_with_meta
 from ._billing_account import client_base_url
 from ._circuit import CircuitBreaker
@@ -89,6 +89,7 @@ def wrap(
     spool_max_bytes: Optional[int] = None,
     prompt_hashes: bool = True,
     self_hosted: bool = False,
+    region: Optional[str] = None,
 ) -> T:
     """Wrap an OpenAI, Anthropic, Bedrock-runtime, or Vertex AI client.
 
@@ -126,6 +127,13 @@ def wrap(
     self-hosted client is observed only: TensorCost's proxy sends nothing to
     an address that isn't a provider's, so stops, caps and routing do not
     apply to it.
+
+    ``region``: the Azure region an AzureOpenAI client's deployments run in,
+    such as "swedencentral". Set it when your workspace has a compliance
+    profile that limits regions: at govern, that profile refuses a call whose
+    region it isn't told, and an Azure address doesn't name its region. Leave
+    it out for a Global or Data Zone deployment, which can run in other regions. Other
+    clients don't use it, and wrap() warns if it is set on one.
     """
     config = resolve_config(
         api_key=api_key,
@@ -193,6 +201,14 @@ def wrap(
             )
         config = dataclasses.replace(config, max_layer="observe", applied_mode=False)
 
+    region = (region or "").strip() or None
+    if region and not (provider == "openai" and openai_provider_for(client) == "azure_openai"):
+        _warn_once(
+            "region-unused",
+            "tensorcost: region is only used on an AzureOpenAI client, so it has no effect on this one.",
+        )
+        region = None
+
     if needs_proxy_url(config.max_layer) and provider in ("bedrock", "vertex"):
         raise _steer_route_error(provider, config.max_layer)
 
@@ -254,7 +270,7 @@ def wrap(
     )
 
     if provider == "openai":
-        _openai.install(client, **common)
+        _openai.install(client, region=region, **common)
         attach_with_meta(client)
     elif provider == "anthropic":
         _anthropic.install(client, **common)

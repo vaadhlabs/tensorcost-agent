@@ -15,7 +15,7 @@
 import { MissingConfigError, resolveConfig } from "./config.js";
 import { TensorCostConfigError } from "./config.js";
 import { detectProvider } from "./providers/detect.js";
-import { installAppliedMode, markSelfHosted, providerApiOfUrl } from "./applied.js";
+import { installAppliedMode, markRegion, markSelfHosted, openAiProviderFor, providerApiOfUrl } from "./applied.js";
 import { clientBaseUrl } from "./billing-account.js";
 import * as openaiProvider from "./providers/openai.js";
 import * as anthropicProvider from "./providers/anthropic.js";
@@ -98,6 +98,18 @@ export function wrap<T>(client: T, options: WrapOptions = {}): T {
       );
     }
     config = { ...config, maxLayer: "observe", appliedMode: false };
+  }
+
+  const region = typeof options.region === "string" ? options.region.trim() : "";
+  if (region) {
+    if (provider === "openai" && openAiProviderFor(client) === "azure_openai") {
+      markRegion(client, region);
+    } else {
+      warnOnce(
+        "region-unused",
+        "tensorcost: region is only used on an AzureOpenAI client, so it has no effect on this one.",
+      );
+    }
   }
 
   if (

@@ -56,6 +56,8 @@ export interface AdmitMetadata {
   application?: string | null;
   tags?: string[];
   team_id?: string | null;
+  /** Every region the call can run in; left out when not known. */
+  regions?: string[];
 }
 
 export interface AdmitRequestOptions {
@@ -131,6 +133,7 @@ export async function admitRequest(
       ? { tags: opts.metadata.tags.join(",") }
       : {}),
     ...(opts.metadata.team_id ? { team_id: opts.metadata.team_id } : {}),
+    ...(opts.metadata.regions && opts.metadata.regions.length > 0 ? { regions: opts.metadata.regions } : {}),
   };
 
   const budgetMs = opts.timeoutMs ?? ADMIT_TIMEOUT_MS;

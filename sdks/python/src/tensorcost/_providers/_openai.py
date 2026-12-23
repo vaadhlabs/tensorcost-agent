@@ -221,6 +221,7 @@ def _wrap_method(
     workflow_id: Optional[str] = None,
     team_id: Optional[str] = None,
     prompt_hashes: bool = True,
+    region: Optional[str] = None,
 ) -> Any:
     # azure_openai for an AzureOpenAI client: on observations and the govern
     # check. The proxy request keeps "openai", which picks the proxy's route.
@@ -302,6 +303,7 @@ def _wrap_method(
                         **({"application": application} if application else {}),
                         **({"tags": ",".join(tags)} if tags else {}),
                         **({"team_id": team_id} if team_id else {}),
+                        **({"regions": [region]} if region else {}),
                     },
                     fail_open=fail_open_enabled,
                     timeout_s=remaining,
@@ -574,6 +576,7 @@ def install(
     workflow_id: Optional[str] = None,
     team_id: Optional[str] = None,
     prompt_hashes: bool = True,
+    region: Optional[str] = None,
 ) -> None:
     """Monkey-patch the OpenAI client's ``create`` methods in place."""
     code_layer = code_layer_for_install(max_layer, applied_mode)
@@ -609,6 +612,7 @@ def install(
                 workflow_id=workflow_id,
                 team_id=team_id,
                 prompt_hashes=prompt_hashes,
+                region=region,
             )
 
     legacy = getattr(client, "completions", None)

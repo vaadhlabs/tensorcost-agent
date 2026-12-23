@@ -39,7 +39,7 @@ import {
   TensorCostComplianceTeamMismatchError,
   TensorCostRefusedError,
 } from "../errors.js";
-import { openAiProviderFor, providerTarget } from "../applied.js";
+import { openAiProviderFor, providerTarget, regionOf } from "../applied.js";
 import { providerNativeError } from "../provider-errors.js";
 import type { CircuitBreaker } from "../circuit.js";
 import { emitEvent } from "../telemetry.js";
@@ -184,6 +184,7 @@ function wrapMethod(
   // azure_openai for an AzureOpenAI client: on observations and the govern
   // check. The proxy request keeps "openai", which picks the proxy's route.
   const providerName = openAiProviderFor(opts.clientRef);
+  const region = regionOf(opts.clientRef);
 
   // Not async: create() hands back an APIPromise (see api-promise.ts). The
   // provider's own when nothing has to be checked first, a
@@ -401,6 +402,7 @@ function wrapMethod(
                 application: opts.hardening.application ?? null,
                 tags: opts.hardening.tags ?? [],
                 team_id: opts.hardening.teamId ?? null,
+                ...(region ? { regions: [region] } : {}),
               },
               failOpen: opts.hardening.failOpenEnabled,
             });

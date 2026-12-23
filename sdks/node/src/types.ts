@@ -266,6 +266,16 @@ export interface WrapOptions {
    */
   selfHosted?: boolean;
   /**
+   * The Azure region an AzureOpenAI client's deployments run in, such as
+   * "swedencentral". Set it when your workspace has a compliance profile
+   * that limits regions: at govern, that profile refuses a call whose region
+   * it isn't told, and an Azure address doesn't name its region.
+   *
+   * Leave it out for a Global or Data Zone deployment, which can run in other regions. Other
+   * clients don't use it, and wrap() warns if it is set on one.
+   */
+  region?: string;
+  /**
    * Send hashes of each request's opening so TensorCost can estimate what
    * prompt caching would save (default true). Only the hashes leave the
    * process. `false` skips the hashing altogether.
