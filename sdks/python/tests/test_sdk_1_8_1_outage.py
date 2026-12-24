@@ -101,6 +101,8 @@ def test_twelve_calls_during_an_outage_are_delivered_once_each_after_it_with_no_
     assert _wait_for(lambda: len(tc.accepted) == 12)
     got = [o["correlation_id"] for o in tc.accepted]
     assert sorted(got) == sorted(ids) and len(set(got)) == 12
+    # The server has the last one a moment before the client counts it.
+    assert _wait_for(lambda: t.stats().delivered_after_retry == 12)
     s = t.stats()
     assert (s.buffered, s.in_flight, s.dropped, s.delivered_after_retry) == (0, 0, 0, 12)
     assert t.flush(1.0) == 0

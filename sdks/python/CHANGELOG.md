@@ -3,7 +3,7 @@
 All notable changes to the `tensorcost` Python SDK are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.12.0 — 2026-12-24
 
 **TensorCost can notice an agent stuck in a loop.** Each answered call that carries a run id (`workflow_id`) now sends `loop_fingerprint`: a short code that repeats when the run makes the same call again. It is a hash of the newest message or tool result, and of the tool calls the model made just before it, or its reply when it called no tool. Ids, numbers and dates in a tool's result are left out. The text never leaves your process, and `wrap(client, prompt_hashes=False)` turns it off along with the prompt hashes.
 
