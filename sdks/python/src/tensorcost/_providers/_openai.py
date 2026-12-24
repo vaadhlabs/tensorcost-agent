@@ -83,6 +83,7 @@ from .._observation_scope import observation_scope
 from .._provider_errors import provider_native_error
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _loop_fingerprint as _lf
 from .. import _prompt_prefix as _pp
 _log = logging.getLogger("tensorcost")
 
@@ -147,6 +148,7 @@ def _post_obs(
     response_model: Optional[str] = None,
     cache: tuple[int | None, int | None] = (None, None),
     prompt_prefix_hashes: Optional[list] = None,
+    loop_fingerprint: Optional[str] = None,
 ) -> None:
     obs: dict = {
         "sdk_version": _SDK_VERSION,
@@ -186,6 +188,7 @@ def _post_obs(
         **response_model_field(response_model),
         # Hashes of the request's opening, for estimating prompt-cache savings.
         **_pp.prefix_hashes_field(prompt_prefix_hashes),
+        **_lf.loop_fingerprint_field(loop_fingerprint),
     }
     try:
         transport.post(obs)
@@ -344,6 +347,13 @@ def _wrap_method(
                 hashed.append(_pp.prompt_prefix_hashes(body))
             return hashed[0]
 
+        def call_fingerprint() -> Optional[str]:
+            # What this call of a run was about, for spotting a loop.
+            if not prompt_hashes or not eff_workflow_id:
+                return None
+            body = kwargs if not args else (args[0] if len(args) == 1 else None)
+            return _lf.loop_fingerprint(eff_workflow_id, str(model), body)
+
         def post(
             input_tokens: Optional[int],
             output_tokens: Optional[int],
@@ -368,6 +378,7 @@ def _wrap_method(
                 response_model=served_model,
                 cache=cache,
                 prompt_prefix_hashes=request_hashes() if error is None else None,
+                loop_fingerprint=call_fingerprint() if error is None else None,
             )
 
         def fallback(reason: str) -> None:
@@ -640,6 +651,7 @@ def install(
                 customer=customer,
                 feature=feature,
                 agent_id=agent_id,
+                prompt_hashes=prompt_hashes,
                 workflow_id=workflow_id,
             )
     # Response headers for billing_account (_billing_account.py).

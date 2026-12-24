@@ -66,3 +66,9 @@ class Observation(TypedDict, total=False):
     # too short to cache; absent when the SDK had no request body it could
     # read, the call failed, or wrap(prompt_hashes=False).
     prompt_prefix_hashes: list[str]
+    # 32 hex characters that repeat when a run makes the same call again, so
+    # TensorCost can notice an agent stuck in a loop. Made from the newest part
+    # of the conversation with ids, numbers and dates left out, and salted with
+    # the run's id. Never the text itself. Absent outside a run (no
+    # workflow_id), when the call failed, or wrap(prompt_hashes=False).
+    loop_fingerprint: str

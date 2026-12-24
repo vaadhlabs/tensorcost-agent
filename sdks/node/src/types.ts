@@ -183,6 +183,14 @@ export interface Observation {
    */
   prompt_prefix_hashes?: string[];
   /**
+   * 32 hex characters that repeat when a run makes the same call again, so
+   * TensorCost can notice an agent stuck in a loop. Made from the newest part
+   * of the conversation with ids, numbers and dates left out, and salted with
+   * the run's id. Never the text itself. Absent outside a run (no
+   * `workflow_id`), when the call failed, or `wrap({ promptHashes: false })`.
+   */
+  loop_fingerprint?: string;
+  /**
    * Routing-policy application scope from `wrap({ application })`. Lands in
    * `ai.ai_spend_events.application` (the server buckets unset ones under
    * `sdk:tier2`) and lets an application-scoped route collect evidence
@@ -277,8 +285,9 @@ export interface WrapOptions {
   region?: string;
   /**
    * Send hashes of each request's opening so TensorCost can estimate what
-   * prompt caching would save (default true). Only the hashes leave the
-   * process. `false` skips the hashing altogether.
+   * prompt caching would save, and a hash of what each call of a run was
+   * about so it can notice a run stuck in a loop (default true). Only the
+   * hashes leave the process. `false` skips all of it.
    */
   promptHashes?: boolean;
   /**

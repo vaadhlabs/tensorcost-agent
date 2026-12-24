@@ -67,6 +67,7 @@ from .._observation_scope import observation_scope
 from .._usage import anthropic_cache_usage, bedrock_cache_usage, cache_fields, response_id, response_id_field, with_cache_in_input
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _loop_fingerprint as _lf
 from .. import _prompt_prefix as _pp
 _log = logging.getLogger("tensorcost")
 
@@ -266,6 +267,7 @@ def _post_obs(
     provider_response_id: Optional[str] = None,
     cache: "tuple[int | None, int | None]" = (None, None),
     prompt_prefix_hashes: Optional[list] = None,
+    loop_fingerprint: Optional[str] = None,
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -297,6 +299,7 @@ def _post_obs(
         **response_id_field(provider_response_id),
         # Hashes of the request's opening, for estimating prompt-cache savings.
         **_pp.prefix_hashes_field(prompt_prefix_hashes),
+        **_lf.loop_fingerprint_field(loop_fingerprint),
     }
     try:
         transport.post(obs)
@@ -352,6 +355,16 @@ def _wrap_method(
                 return _pp.prompt_prefix_hashes(kwargs)
             return _pp.prompt_prefix_hashes(_pp.invoke_model_body(kwargs.get("body")))
 
+        def call_fingerprint() -> Optional[str]:
+            # What this call of a run was about, for spotting a loop.
+            if not prompt_hashes or not workflow_id:
+                return None
+            if operation in ("bedrock.converse", "bedrock.converse_stream"):
+                body: Any = kwargs
+            else:
+                body = _pp.invoke_model_body(kwargs.get("body"))
+            return _lf.loop_fingerprint(workflow_id, str(model), body)
+
         if is_streaming:
             # We never touch the returned stream — token accounting across
             # chunks is a follow-up workstream. The placeholder note lets
@@ -367,6 +380,7 @@ def _wrap_method(
                 billing_account=_ba.bedrock_account_of_client(client_ref),
                 provider_response_id=_request_id(response),
                 prompt_prefix_hashes=request_hashes(),
+                loop_fingerprint=call_fingerprint(),
             )
             return response
 
@@ -388,6 +402,7 @@ def _wrap_method(
             provider_response_id=_request_id(response),
             cache=cache,
             prompt_prefix_hashes=request_hashes(),
+            loop_fingerprint=call_fingerprint(),
         )
         return response
 

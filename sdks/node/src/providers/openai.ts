@@ -18,6 +18,7 @@
 
 import type { Observation, Operation } from "../types.js";
 import { cacheFields, openAiCachedInput } from "../cache-usage.js";
+import { loopFingerprintField } from "../loop-fingerprint.js";
 import { prefixHashesField, promptPrefixHashes } from "../prompt-prefix.js";
 import type { ObservationTransport } from "../transport.js";
 import {
@@ -266,6 +267,9 @@ function wrapMethod(
       // deployment, and the server prices from this one.
       ...responseModelField(o.usage?.responseModel),
       ...prefixHashesOf(o.status),
+      ...(o.status === "success" && opts.hardening.promptHashes !== false
+        ? loopFingerprintField(resolvedWorkflowId, String(model), firstArg)
+        : {}),
       ...(o.decisionMeta !== undefined
         ? { metadata: { ...(meta ?? {}), ...o.decisionMeta } }
         : meta !== undefined

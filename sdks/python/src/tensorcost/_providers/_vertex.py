@@ -38,6 +38,7 @@ from .._observation_scope import observation_scope
 from .._usage import cache_fields, response_id, response_id_field, vertex_cache_usage
 from .._version import SDK_VERSION as _SDK_VERSION
 from .. import _billing_account as _ba
+from .. import _loop_fingerprint as _lf
 from .. import _prompt_prefix as _pp
 
 _APPLIED_MODE_ERROR = (
@@ -98,6 +99,7 @@ def _post_obs(
     provider_response_id: Optional[str] = None,
     cache: "tuple[int | None, int | None]" = (None, None),
     prompt_prefix_hashes: Optional[list] = None,
+    loop_fingerprint: Optional[str] = None,
 ) -> None:
     obs: Observation = {
         "sdk_version": _SDK_VERSION,
@@ -127,6 +129,7 @@ def _post_obs(
         **response_id_field(provider_response_id),
         # Hashes of the request's opening, for estimating prompt-cache savings.
         **_pp.prefix_hashes_field(prompt_prefix_hashes),
+        **_lf.loop_fingerprint_field(loop_fingerprint),
     }
     try:
         transport.post(obs)
@@ -180,6 +183,13 @@ def _wrap_method(
                 return None
             return _pp.prompt_prefix_hashes(_pp.vertex_request_body(kwargs))
 
+        def call_fingerprint() -> Optional[str]:
+            # What this call of a run was about, for spotting a loop.
+            if not prompt_hashes or not workflow_id:
+                return None
+            body = _pp.vertex_request_body(kwargs)
+            return _lf.loop_fingerprint(workflow_id, model, body)
+
         if is_streaming:
             _post_obs(
                 transport, model, operation, tenant_id, environment,
@@ -191,6 +201,7 @@ def _wrap_method(
                 application=application, tags=tags,
                 billing_account=_ba.billing_account_of_call(_ba.vertex_call_url(client_ref), None),
                 prompt_prefix_hashes=request_hashes(),
+                loop_fingerprint=call_fingerprint(),
             )
             return response
 
@@ -215,6 +226,7 @@ def _wrap_method(
             provider_response_id=response_id(getattr(response, "response_id", None)),
             cache=cache,
             prompt_prefix_hashes=request_hashes(),
+            loop_fingerprint=call_fingerprint(),
         )
         return response
 

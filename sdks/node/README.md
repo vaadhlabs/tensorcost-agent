@@ -334,7 +334,8 @@ Metadata only, never prompt or completion text:
 - provider, model, operation, token counts, timings and status;
 - the environment, application, tags, team, agent, run, customer and feature you set;
 - the provider account the call was billed under, read from the provider's response: the Anthropic or OpenAI organization id, the Azure OpenAI resource, the Vertex project, or the AWS account when your credentials name it. Never your provider key.
-- three short hashes of how the prompt opens (see below).
+- three short hashes of how the prompt opens (see below);
+- inside an agent run, one short hash of what the call was about (see below).
 
 TensorCost uses the account to match each call with the provider's own bill, so discounts and credits reach your cost figures.
 
@@ -344,7 +345,9 @@ A support bot that sends the same 6,000-token policy ahead of every question pay
 
 The text itself never leaves your process. A hash can't be turned back into the text, though anyone who already holds that exact text could compute the same hash. A prompt shorter than 4 KB sends an empty list, because it is too short to cache. Hashing runs after the response arrives and reads at most the first 64 KB, and a request the SDK can't read sends no hashes instead of failing the call.
 
-To turn it off:
+A call with a run id (`workflowId`) sends one more: a short code that comes out the same when the run makes the same call again, so TensorCost can notice an agent stuck in a loop. It is a hash of the newest message or tool result, and of the tool calls the model made just before it, or the model's reply when it called no tool. Ids, numbers and dates in a tool's result are left out, since those change on every retry. The run's id is mixed in, so the same prompt in two runs gives two different codes. As with the hashes above, someone who has the code and the run's id can confirm a guess at a very short message.
+
+To turn both off:
 
 ```ts
 const client = wrap(new Anthropic(), { promptHashes: false });
