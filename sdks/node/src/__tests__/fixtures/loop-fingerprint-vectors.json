@@ -485,6 +485,72 @@
    "fingerprint": "1:d750b5d85437bc686758e374e42678b8"
   },
   {
+   "name": "a person's next request beside a tool's answer",
+   "workflow_id": "run 9/a",
+   "model": "gpt-4o",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Go"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t",
+        "name": "done",
+        "input": {}
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t",
+        "content": "ok 5"
+       },
+       {
+        "type": "text",
+        "text": "Now handle ticket 101"
+       }
+      ]
+     }
+    ]
+   },
+   "fingerprint": "1:be8766239869b37ca8e28f57bffd5ef9"
+  },
+  {
+   "name": "legacy function_call",
+   "workflow_id": "run 9/a",
+   "model": "gpt-4o",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Refund 88120"
+     },
+     {
+      "role": "assistant",
+      "content": null,
+      "function_call": {
+       "name": "refund",
+       "arguments": "{\"order\":88120}"
+      }
+     },
+     {
+      "role": "function",
+      "name": "refund",
+      "content": "Error: req_9f3 timed out"
+     }
+    ]
+   },
+   "fingerprint": "1:e7b779402540ba68e66711df9444c6ab"
+  },
+  {
    "name": "nested deeper than is read",
    "workflow_id": "run 9/a",
    "model": "gpt-4o",

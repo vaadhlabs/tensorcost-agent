@@ -72,6 +72,16 @@ def _flatten(s: str) -> str:
     return _SPACE.sub(" ", s).strip(" ")
 
 
+def _is_answer(v: Mapping) -> bool:
+    """One tool's answer: a whole message, or one block of a message that may hold a person's words too."""
+    if v.get("role") in ("tool", "function"):
+        return True
+    kind = v.get("type")
+    if isinstance(kind, str) and kind.endswith(("tool_result", "_call_output")):
+        return True
+    return any(isinstance(_plain(v.get(k)), Mapping) for k in ("toolResult", "functionResponse", "function_response"))
+
+
 class _Writer:
     def __init__(self) -> None:
         self.parts: list[str] = []
@@ -83,10 +93,16 @@ class _Writer:
         if self._nodes > _MAX_NODES or depth > _MAX_DEPTH:
             raise _TooMuch
 
-    def write(self, v: Any, flat: bool, ids: bool = False, depth: int = 0) -> None:
-        """``flat`` for a tool's answer. ``ids`` when the labels in ``_SKIP_KEYS`` are to be read too."""
+    def write(self, v: Any, mode: str, ids: bool = False, depth: int = 0) -> None:
+        """``mode`` is "asis", "flat", or "answers" (flat only inside a tool's answer).
+
+        ``ids`` when the labels in ``_SKIP_KEYS`` are to be read too.
+        """
         self._count(1, depth)
         v = _plain(v)
+        if mode == "answers" and isinstance(v, Mapping) and _is_answer(v):
+            mode = "flat"
+        flat = mode == "flat"
         if isinstance(v, str):
             if flat:
                 head = v[: self._to_flatten]
@@ -106,7 +122,7 @@ class _Writer:
             for e in v:
                 e = _plain(e)
                 if not _is_thinking(e):
-                    self.write(e, flat, ids, depth + 1)
+                    self.write(e, mode, ids, depth + 1)
             self.parts.append("]")
         elif isinstance(v, Mapping):
             self._count(len(v), depth)
@@ -116,7 +132,7 @@ class _Writer:
                 if v[k] is None or _is_sentinel(v[k]):
                     continue
                 self.parts += (k, _KEY)
-                self.write(v[k], flat, ids or (not flat and k in _ARGUMENT_KEYS), depth + 1)
+                self.write(v[k], mode, ids or (not flat and k in _ARGUMENT_KEYS), depth + 1)
             self.parts.append("}")
         else:
             self.parts += ("~", _END)
@@ -154,6 +170,8 @@ def _calls_in(item: Any) -> list:
     out: list = []
     if isinstance(item.get("tool_calls"), (list, tuple)):
         out += item["tool_calls"]
+    if isinstance(_plain(item.get("function_call")), Mapping):
+        out.append(item["function_call"])
     for blocks in (item.get("content"), item.get("parts")):
         if not isinstance(blocks, (list, tuple)):
             continue
@@ -182,9 +200,9 @@ def _loop_text(body: Any) -> Optional[str]:
         return None
     calls = [c for i in made for c in _calls_in(i)]
     w = _Writer()
-    # Only an answer to a tool call is flattened. A person's "now do 8" isn't.
-    w.write(told, flat=bool(calls))
-    w.write(calls or made, flat=False)
+    # An answer is flattened only when the call it answers is here to tell it apart.
+    w.write(told, "answers" if calls else "asis")
+    w.write(calls or made, "asis")
     return "".join(w.parts)
 
 

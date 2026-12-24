@@ -11,8 +11,8 @@
  *
  * In a tool's answer, ids, numbers and times are flattened to "#", since a
  * retry's answer differs from the first by exactly those. Everything else is
- * read as it was written: closing ticket 7 and closing ticket 8 are two
- * pieces of work. Nothing is left out either. Text past FLATTEN_MAX is read
+ * read as it was written, a person's words next to that answer included:
+ * closing ticket 7 and closing ticket 8 are two pieces of work. Nothing is left out either. Text past FLATTEN_MAX is read
  * without flattening, so a long prompt with a fixed opening isn't taken for a
  * repeat, and a call with more parts than MAX_NODES gets no fingerprint.
  *
@@ -48,10 +48,19 @@ const ARGUMENT_KEYS = new Set(["input", "args", "arguments", "action"]);
 const THINKING = new Set(["thinking", "redacted_thinking", "reasoning"]);
 
 type Obj = Record<string, unknown>;
+/** How to read a value: as written, flattened, or flattened only inside a tool's answer. */
+type Mode = "asis" | "flat" | "answers";
 
 const isBinary = (v: unknown): v is ArrayBuffer | ArrayBufferView => v instanceof ArrayBuffer || ArrayBuffer.isView(v);
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v) && !isBinary(v);
 const isThinking = (v: unknown): boolean => isObj(v) && typeof v.type === "string" && THINKING.has(v.type);
+
+/** One tool's answer: a whole message, or one block of a message that may hold a person's words too. */
+function isAnswer(v: Obj): boolean {
+  if (v.role === "tool" || v.role === "function") return true;
+  if (typeof v.type === "string" && (v.type.endsWith("tool_result") || v.type.endsWith("_call_output"))) return true;
+  return isObj(v.toolResult) || isObj(v.functionResponse) || isObj(v.function_response);
+}
 
 const UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
 
@@ -86,9 +95,11 @@ class Writer {
     this.parts.push(flatten(head), s.slice(head.length), END);
   }
 
-  /** `flat` for a tool's answer. `ids` when the labels in SKIP_KEYS are to be read too. */
-  write(v: unknown, flat: boolean, ids = false, depth = 0): void {
+  /** `ids` when the labels in SKIP_KEYS are to be read too. */
+  write(v: unknown, as: Mode, ids = false, depth = 0): void {
     this.count(1, depth);
+    const mode = as === "answers" && isObj(v) && isAnswer(v) ? "flat" : as;
+    const flat = mode === "flat";
     if (typeof v === "string") return this.text(v, flat);
     if (typeof v === "number" || typeof v === "bigint") {
       return void this.parts.push(flat ? "#" : typeof v === "bigint" ? String(v) : JSON.stringify(v), END);
@@ -101,7 +112,7 @@ class Writer {
     if (Array.isArray(v)) {
       this.count(v.length, depth);
       this.parts.push("[");
-      for (const e of v) if (!isThinking(e)) this.write(e, flat, ids, depth + 1);
+      for (const e of v) if (!isThinking(e)) this.write(e, mode, ids, depth + 1);
       this.parts.push("]");
       return;
     }
@@ -114,7 +125,7 @@ class Writer {
       this.parts.push("{");
       for (const k of keys) {
         this.parts.push(k, KEY);
-        this.write(v[k], flat, ids || (!flat && ARGUMENT_KEYS.has(k)), depth + 1);
+        this.write(v[k], mode, ids || (!flat && ARGUMENT_KEYS.has(k)), depth + 1);
       }
       this.parts.push("}");
       return;
@@ -150,6 +161,7 @@ function callsIn(item: unknown): unknown[] {
   if (typeof item.type === "string" && item.type.endsWith("_call")) return [item];
   const out: unknown[] = [];
   if (Array.isArray(item.tool_calls)) out.push(...item.tool_calls);
+  if (isObj(item.function_call)) out.push(item.function_call);
   for (const list of [item.content, item.parts]) {
     if (!Array.isArray(list)) continue;
     for (const b of list) {
@@ -173,9 +185,9 @@ export function loopText(body: unknown): string | null {
 
   const calls = made.flatMap(callsIn);
   const w = new Writer();
-  // Only an answer to a tool call is flattened. A person's "now do 8" isn't.
-  w.write(told, calls.length > 0);
-  w.write(calls.length > 0 ? calls : made, false);
+  // An answer is flattened only when the call it answers is here to tell it apart.
+  w.write(told, calls.length > 0 ? "answers" : "asis");
+  w.write(calls.length > 0 ? calls : made, "asis");
   return w.parts.join("");
 }
 
