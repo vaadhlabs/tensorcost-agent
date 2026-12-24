@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 — 2026-12-24
+
+**TensorCost can notice an agent stuck in a loop.** Each answered call that carries a run id (`workflowId`) now sends `loop_fingerprint`: a short code that repeats when the run makes the same call again. It is a hash of the newest message or tool result, and of the tool calls the model made just before it, or its reply when it called no tool. Ids, numbers and dates in a tool's result are left out. The text never leaves your process, and `wrap(client, { promptHashes: false })` turns it off along with the prompt hashes.
+
+A TensorCost that doesn't know the field ignores it. Calls you route through TensorCost's proxy are checked there and need no upgrade.
+
 ## 1.11.1 — 2026-12-23
 
 **Use this instead of 1.11.0.** The 1.11.0 package on npm was published without its code, so importing it fails. 1.11.1 has everything listed under 1.11.0.

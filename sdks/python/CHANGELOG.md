@@ -3,6 +3,12 @@
 All notable changes to the `tensorcost` Python SDK are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 1.12.0 — 2026-12-24
+
+**TensorCost can notice an agent stuck in a loop.** Each answered call that carries a run id (`workflow_id`) now sends `loop_fingerprint`: a short code that repeats when the run makes the same call again. It is a hash of the newest message or tool result, and of the tool calls the model made just before it, or its reply when it called no tool. Ids, numbers and dates in a tool's result are left out. The text never leaves your process, and `wrap(client, prompt_hashes=False)` turns it off along with the prompt hashes.
+
+A TensorCost that doesn't know the field ignores it. Calls you route through TensorCost's proxy are checked there and need no upgrade.
+
 ## 1.11.0 — 2026-12-23
 
 **A client that calls your own model server can say so.** `wrap(client, self_hosted=True)` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` raises `MissingConfigError` if the option is set on a client that calls a provider's own API or another paid vendor's (Groq, Together, OpenRouter and the like), or on a client that isn't the `openai` one. A self-hosted client is observed only.

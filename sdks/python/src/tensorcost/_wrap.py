@@ -109,8 +109,9 @@ def wrap(
       and replayed on the next start.
 
     ``prompt_hashes``: send hashes of each request's opening so TensorCost
-    can estimate what prompt caching would save (default True). Only the
-    hashes leave the process; False skips the hashing altogether.
+    can estimate what prompt caching would save, and a hash of what each call
+    of a run was about so it can notice a run stuck in a loop (default True).
+    Only the hashes leave the process; False skips all of it.
 
     ``self_hosted``: set this on a client that calls a model server you run
     yourself (vLLM, Ollama, LM Studio, your own endpoint on your own GPUs).

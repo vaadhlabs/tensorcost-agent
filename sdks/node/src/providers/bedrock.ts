@@ -45,6 +45,7 @@
  */
 
 import { anthropicCache, bedrockCache, cacheFields, inputWithCache } from "../cache-usage.js";
+import { loopFingerprintField } from "../loop-fingerprint.js";
 import { invokeModelBody, prefixHashesField, promptPrefixHashes } from "../prompt-prefix.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
@@ -362,13 +363,15 @@ export function install(
 
     const { operation, isStreaming } = commandToOperation(context.commandName);
 
-    // The request's opening, hashed after the response, for estimating
-    // prompt-cache savings: Converse's input as sent, InvokeModel's body
-    // parsed from its JSON. Off, the hasher is never called.
-    const prefixHashes = (): { prompt_prefix_hashes?: string[] } => {
+    // The request's opening for estimating prompt-cache savings, and the
+    // call's fingerprint for spotting a loop, both after the response:
+    // Converse's input as sent, InvokeModel's body parsed from its JSON. Off,
+    // neither hasher is called.
+    const requestHashes = (): { prompt_prefix_hashes?: string[]; loop_fingerprint?: string } => {
       if (scope.promptHashes === false) return {};
       const converse = operation === "bedrock.converse" || operation === "bedrock.converse_stream";
-      return prefixHashesField(promptPrefixHashes(converse ? args.input : invokeModelBody(args.input.body)));
+      const body = converse ? args.input : invokeModelBody(args.input.body);
+      return { ...prefixHashesField(promptPrefixHashes(body)), ...loopFingerprintField(workflowId, modelId, body) };
     };
 
     // Build wrap-time metadata bag (deployment + promptTemplateId).
@@ -435,7 +438,7 @@ export function install(
         cost_usd_cents: null,
         status,
         ...responseIdField(requestIdOf(result)),
-        ...prefixHashes(),
+        ...requestHashes(),
         // Signal to operators that this is a streaming placeholder, not a gap.
         error_message:
           "streaming: per-chunk token accounting not yet implemented",
@@ -478,7 +481,7 @@ export function install(
         status: "success",
         error_message: null,
         ...responseIdField(requestIdOf(result)),
-        ...prefixHashes(),
+        ...requestHashes(),
       });
       return result;
     } catch (err) {

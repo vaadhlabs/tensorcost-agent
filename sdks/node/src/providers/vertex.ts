@@ -8,6 +8,7 @@
  */
 
 import { cacheFields, vertexCachedInput } from "../cache-usage.js";
+import { loopFingerprintField } from "../loop-fingerprint.js";
 import { prefixHashesField, promptPrefixHashes, vertexRequestBody } from "../prompt-prefix.js";
 import type { Observation, Operation } from "../types.js";
 import type { ObservationTransport } from "../transport.js";
@@ -131,11 +132,14 @@ function wrapMethod(
       ...metaSpread,
     };
 
-    // The request's opening (config tools, systemInstruction, contents),
-    // hashed after the response, for estimating prompt-cache savings. Off,
-    // the hasher is never called.
-    const prefixHashes = (): { prompt_prefix_hashes?: string[] } =>
-      opts.promptHashes === false ? {} : prefixHashesField(promptPrefixHashes(vertexRequestBody(args[0])));
+    // The request's opening (config tools, systemInstruction, contents) for
+    // estimating prompt-cache savings, and the call's fingerprint for spotting
+    // a loop. Both after the response. Off, neither hasher is called.
+    const requestHashes = (): { prompt_prefix_hashes?: string[]; loop_fingerprint?: string } => {
+      if (opts.promptHashes === false) return {};
+      const body = vertexRequestBody(args[0]);
+      return { ...prefixHashesField(promptPrefixHashes(body)), ...loopFingerprintField(opts.workflowId, model, body) };
+    };
 
     try {
       const response = await withAwaitExcluded(overhead, async () => bound(...args));
@@ -148,7 +152,7 @@ function wrapMethod(
           output_tokens: null,
           cost_usd_cents: null,
           status: "success",
-          ...prefixHashes(),
+          ...requestHashes(),
           error_message:
             "streaming: per-chunk token accounting not yet implemented",
         });
@@ -171,7 +175,7 @@ function wrapMethod(
           (response as { responseId?: unknown; response_id?: unknown } | null)?.responseId ??
             (response as { response_id?: unknown } | null)?.response_id,
         ),
-        ...prefixHashes(),
+        ...requestHashes(),
       });
       return response;
     } catch (err) {
