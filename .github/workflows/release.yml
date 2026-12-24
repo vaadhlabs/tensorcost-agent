@@ -63,6 +63,13 @@ jobs:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
       - run: npm ci && npm run build
+      # A build that wrote nothing still exits 0, and npm packs what is there.
+      - name: The package as packed can be imported
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/try && npm pack --pack-destination /tmp/try
+          cd /tmp/try && npm init -y >/dev/null && npm install --no-audit --no-fund ./*.tgz
+          node --input-type=module -e "await import('@tensorcost/sdk')"
       # Trusted publishing (OIDC) needs npm 11.5.1+; Node 20 ships npm 10, and npm 12 needs Node 22.
       - run: npm install -g npm@11
       - name: Publish to npm (skip if version already live)
@@ -88,6 +95,13 @@ jobs:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
       - run: npm ci && npm run build && npm test
+      # A build that wrote nothing still exits 0, and npm packs what is there.
+      - name: The package as packed can be imported
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/try && npm pack --pack-destination /tmp/try
+          cd /tmp/try && npm init -y >/dev/null && npm install --no-audit --no-fund ./*.tgz
+          node --input-type=module -e "await import('@tensorcost/verticals')"
       # Trusted publishing (OIDC) needs npm 11.5.1+; Node 20 ships npm 10, and npm 12 needs Node 22.
       - run: npm install -g npm@11
       - name: Publish to npm (skip if version already live)

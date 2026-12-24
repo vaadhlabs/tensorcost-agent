@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 — 2026-12-23
+
+**Use this instead of 1.11.0.** The 1.11.0 package on npm was published without its code, so importing it fails. 1.11.1 has everything listed under 1.11.0.
+
 ## 1.11.0 — 2026-12-23
 
 **A client that calls your own model server can say so.** `wrap(client, { selfHosted: true })` records that client's calls under your own GPUs at $0, with their tokens. Until now an `openai` client pointed at vLLM or Ollama was recorded under OpenAI. The SDK doesn't guess this from the address and sends nothing about the address. `wrap()` throws if the option is set on a client that calls a provider's own API or another paid vendor's (Groq, Together, OpenRouter and the like), or on a client that isn't the `openai` one. A self-hosted client is observed only.
